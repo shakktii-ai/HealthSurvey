@@ -33,7 +33,7 @@
     "cloudinary": "^2.11.0",
     "exceljs": "^4.4.0",
     "mongoose": "^9.11.2",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "xlsx": "^0.18.5"
@@ -41,7 +41,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4"
   }
 }
