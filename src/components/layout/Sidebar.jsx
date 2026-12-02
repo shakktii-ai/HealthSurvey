@@ -21,6 +21,7 @@ import {
   UploadIcon,
   HistoryIcon,
   StethoscopeIcon,
+  CheckCircleIcon,
 } from "@/components/common/Icons";
 
 /**
@@ -56,8 +57,8 @@ export const SUPERADMIN_SECTIONS = [
     items: [
       { name: "Field Assignments", href: "/admin/assignments", icon: ClipboardIcon },
       { name: "Survey Responses", href: "/admin/survey-responses", icon: ClipboardIcon },
+      { name: "Indicator Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
       { name: "Survey Monitoring", href: "/admin/survey-monitoring", icon: BarChartIcon },
-      { name: "Data Quality", href: "/admin/data-quality", icon: ShieldCheckIcon },
       { name: "Audit Activity Logs", href: "/admin/audit-logs", icon: HistoryIcon },
     ],
   },
@@ -216,7 +217,12 @@ export default function Sidebar({ isOpen, onClose }) {
                   <nav className="space-y-0.5">
                     {section.items.map((item) => {
                       const Icon = item.icon;
-                      const active = isRouteActive(pathname, item.href);
+                      const active =
+                        isRouteActive(pathname, item.href) &&
+                        !(
+                          item.href === "/admin/survey-responses" &&
+                          pathname.startsWith("/admin/survey-responses/review")
+                        );
                       return (
                         <Link
                           key={item.href}

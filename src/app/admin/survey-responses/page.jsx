@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { requireAuth } from "@/lib/auth";
 import SurveyResponsesManager from "@/components/admin/SurveyResponsesManager";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -53,6 +54,22 @@ export default async function AdminSurveyResponsesPage() {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-400">
             <ClipboardIcon className="w-5 h-5" />
           </div>
+        </div>
+
+        {/* Sub-navigation Tabs */}
+        <div className="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/survey-responses"
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/25 text-emerald-100 border border-emerald-400/40"
+          >
+            All Submissions
+          </Link>
+          <Link
+            href="/admin/survey-responses/review"
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            Triangulation Review
+          </Link>
         </div>
       </div>
 

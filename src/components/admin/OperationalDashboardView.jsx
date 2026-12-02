@@ -121,18 +121,19 @@ export default function OperationalDashboardView({ data }) {
       accent: "hover:border-emerald-500",
     },
     {
-      label: "Data Quality Issues",
-      value: summary.unresolvedQualityIssues ?? 0,
-      subtext: `${summary.qualityIssuesBySeverity?.critical ?? 0} critical severity`,
-      href: "/admin/data-quality",
-      icon: (summary.unresolvedQualityIssues ?? 0) > 0 ? AlertCircleIcon : ShieldCheckIcon,
-      color: (summary.unresolvedQualityIssues ?? 0) > 0 ? "text-amber-700 bg-amber-50/50 border-amber-200" : "text-emerald-700 bg-emerald-50/50 border-emerald-200",
-      accent: "hover:border-amber-500",
+      label: "Indicator Review",
+      value: summary.completedResponses ?? 0,
+      subtext: "Triangulation & verification",
+      href: "/admin/survey-responses/review",
+      icon: ShieldCheckIcon,
+      color: "text-emerald-700 bg-emerald-50/50 border-emerald-200",
+      accent: "hover:border-emerald-500",
     },
   ];
 
   const quickActions = [
     { title: "Bulk Excel Import", href: "/admin/bulk-import", icon: UploadIcon },
+    { title: "Indicator Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
     { title: "Create Project", href: "/admin/projects", icon: FolderIcon },
     { title: "Register Family", href: "/admin/families", icon: HomeIcon },
     { title: "Manage Assignments", href: "/admin/assignments", icon: ClipboardIcon },
@@ -152,7 +153,14 @@ export default function OperationalDashboardView({ data }) {
             Real-time survey operations, field coverage, data quality, and administrative activity.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/survey-responses/review"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs transition-colors"
+          >
+            <CheckCircleIcon className="w-3.5 h-3.5" />
+            <span>Indicator Review</span>
+          </Link>
           <Link
             href="/admin/bulk-import"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 shadow-xs transition-colors"
@@ -162,17 +170,10 @@ export default function OperationalDashboardView({ data }) {
           </Link>
           <Link
             href="/admin/survey-monitoring"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs transition-colors"
-          >
-            <BarChartIcon className="w-3.5 h-3.5" />
-            <span>Survey Monitoring</span>
-          </Link>
-          <Link
-            href="/admin/data-quality"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 shadow-xs transition-colors"
           >
-            <ShieldCheckIcon className="w-3.5 h-3.5 text-slate-500" />
-            <span>Data Quality</span>
+            <BarChartIcon className="w-3.5 h-3.5 text-slate-500" />
+            <span>Survey Monitoring</span>
           </Link>
         </div>
       </div>
@@ -185,7 +186,7 @@ export default function OperationalDashboardView({ data }) {
           </span>
           <span className="text-[11px] text-slate-400">Direct shortcuts to operational tasks</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           {quickActions.map((action) => {
             const Icon = action.icon;
             return (
@@ -361,10 +362,10 @@ export default function OperationalDashboardView({ data }) {
                 <p className="text-xs text-slate-500">Automated validation and anomaly audits</p>
               </div>
               <Link
-                href="/admin/data-quality"
+                href="/admin/survey-responses/review"
                 className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1"
               >
-                <span>Quality Portal</span>
+                <span>Indicator Review</span>
                 <ArrowRightIcon className="w-3 h-3" />
               </Link>
             </div>

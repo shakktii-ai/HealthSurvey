@@ -156,7 +156,16 @@ export default function SurveyResponseInspector({ responseId }) {
           </Link>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {response.family && (
+            <Link
+              href={`/admin/survey-responses/review?familyId=${response.family._id || response.family.id}`}
+              className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors"
+            >
+              Triangulation Review →
+            </Link>
+          )}
+
           <Button
             variant="outline"
             size="sm"
@@ -218,8 +227,8 @@ export default function SurveyResponseInspector({ responseId }) {
               </div>
             ))}
           </div>
-          <div className="pt-1">
-            <Link href="/admin/data-quality" className="text-emerald-800 font-semibold underline text-[11px]">
+          <div className="hidden">
+            <Link href="/admin/survey-responses/review" className="text-emerald-800 font-semibold underline text-[11px]">
               View all issues in Data Quality Manager â
             </Link>
           </div>
