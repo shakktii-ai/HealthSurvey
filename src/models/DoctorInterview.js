@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { AnswerCodingSchema } from "@/models/schemas/answerCodingSchema";
 
 const AnswerSchema = new mongoose.Schema(
   {
@@ -145,6 +146,10 @@ const DoctorInterviewSchema = new mongoose.Schema(
     },
     answers: {
       type: [AnswerSchema],
+      default: [],
+    },
+    answerCodings: {
+      type: [AnswerCodingSchema],
       default: [],
     },
     linkedFamilies: [

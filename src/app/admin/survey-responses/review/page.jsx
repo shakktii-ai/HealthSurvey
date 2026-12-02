@@ -9,7 +9,7 @@ import { ShieldCheckIcon } from "@/components/common/Icons";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Indicator Triangulation Review | Superadmin | HealthSurvey Portal",
+  title: "Verification Review | Superadmin | HealthSurvey Portal",
   description:
     "Cross-verify Family, ASHA, and Facility Staff indicator classifications, inspect evidence, and manage audited overrides.",
 };
@@ -44,12 +44,12 @@ export default async function AdminIndicatorReviewPage({ searchParams }) {
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Badge variant="primary" size="sm">
-                Triangulation Review System
+                Verification Review System
               </Badge>
               <span className="text-xs text-emerald-300">Multi-Perspective Verification</span>
             </div>
             <h2 className="text-2xl font-bold tracking-tight text-white">
-              Indicator Triangulation & Review
+              Verification Review
             </h2>
             <p className="text-xs text-slate-300">
               Compare Family, ASHA, and Combined Facility Staff classifications across indicators, inspect verbatim quotes, and apply audited status overrides.
@@ -69,10 +69,16 @@ export default async function AdminIndicatorReviewPage({ searchParams }) {
             All Submissions
           </Link>
           <Link
+            href="/admin/survey-responses/coding"
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            Interview Reviews
+          </Link>
+          <Link
             href="/admin/survey-responses/review"
             className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/25 text-emerald-100 border border-emerald-400/40"
           >
-            Triangulation Review
+            Verification Review
           </Link>
         </div>
       </div>

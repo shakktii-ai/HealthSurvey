@@ -22,6 +22,7 @@ import {
   HistoryIcon,
   StethoscopeIcon,
   CheckCircleIcon,
+  EditIcon,
 } from "@/components/common/Icons";
 
 /**
@@ -57,7 +58,8 @@ export const SUPERADMIN_SECTIONS = [
     items: [
       { name: "Field Assignments", href: "/admin/assignments", icon: ClipboardIcon },
       { name: "Survey Responses", href: "/admin/survey-responses", icon: ClipboardIcon },
-      { name: "Indicator Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
+      { name: "Interview Reviews", href: "/admin/survey-responses/coding", icon: EditIcon },
+      { name: "Verification Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
       { name: "Survey Monitoring", href: "/admin/survey-monitoring", icon: BarChartIcon },
       { name: "Audit Activity Logs", href: "/admin/audit-logs", icon: HistoryIcon },
     ],
@@ -221,7 +223,8 @@ export default function Sidebar({ isOpen, onClose }) {
                         isRouteActive(pathname, item.href) &&
                         !(
                           item.href === "/admin/survey-responses" &&
-                          pathname.startsWith("/admin/survey-responses/review")
+                          (pathname.startsWith("/admin/survey-responses/review") ||
+                            pathname.startsWith("/admin/survey-responses/coding"))
                         );
                       return (
                         <Link

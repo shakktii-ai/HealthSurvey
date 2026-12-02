@@ -121,9 +121,9 @@ export default function OperationalDashboardView({ data }) {
       accent: "hover:border-emerald-500",
     },
     {
-      label: "Indicator Review",
+      label: "Verification Review",
       value: summary.completedResponses ?? 0,
-      subtext: "Triangulation & verification",
+      subtext: "Cross-source verification",
       href: "/admin/survey-responses/review",
       icon: ShieldCheckIcon,
       color: "text-emerald-700 bg-emerald-50/50 border-emerald-200",
@@ -133,7 +133,7 @@ export default function OperationalDashboardView({ data }) {
 
   const quickActions = [
     { title: "Bulk Excel Import", href: "/admin/bulk-import", icon: UploadIcon },
-    { title: "Indicator Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
+    { title: "Verification Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
     { title: "Create Project", href: "/admin/projects", icon: FolderIcon },
     { title: "Register Family", href: "/admin/families", icon: HomeIcon },
     { title: "Manage Assignments", href: "/admin/assignments", icon: ClipboardIcon },
@@ -159,7 +159,7 @@ export default function OperationalDashboardView({ data }) {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs transition-colors"
           >
             <CheckCircleIcon className="w-3.5 h-3.5" />
-            <span>Indicator Review</span>
+            <span>Verification Review</span>
           </Link>
           <Link
             href="/admin/bulk-import"
@@ -365,7 +365,7 @@ export default function OperationalDashboardView({ data }) {
                 href="/admin/survey-responses/review"
                 className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1"
               >
-                <span>Indicator Review</span>
+                <span>Verification Review</span>
                 <ArrowRightIcon className="w-3 h-3" />
               </Link>
             </div>

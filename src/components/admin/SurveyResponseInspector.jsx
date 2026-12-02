@@ -157,12 +157,19 @@ export default function SurveyResponseInspector({ responseId }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/admin/survey-responses/coding/${responseId}`}
+            className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100 transition-colors"
+          >
+            Interview Review →
+          </Link>
+
           {response.family && (
             <Link
               href={`/admin/survey-responses/review?familyId=${response.family._id || response.family.id}`}
               className="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors"
             >
-              Triangulation Review →
+              Verification Review →
             </Link>
           )}
 
@@ -208,30 +215,6 @@ export default function SurveyResponseInspector({ responseId }) {
         <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs flex items-center justify-between">
           <span>{successMsg}</span>
           <button onClick={() => setSuccessMsg("")} className="text-emerald-500 hover:text-emerald-700 font-bold">Ã</button>
-        </div>
-      )}
-
-      {/* Linked Data Quality Alerts Banner */}
-      {Array.isArray(response.linkedIssues) && response.linkedIssues.length > 0 && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 text-xs text-amber-900 space-y-2">
-          <div className="flex items-center gap-2 font-bold">
-            <AlertCircleIcon className="w-4 h-4 text-amber-600" />
-            <span>Active Data Quality Issues Detected on this Response ({response.linkedIssues.length})</span>
-          </div>
-          <div className="space-y-1">
-            {response.linkedIssues.map((iss) => (
-              <div key={iss._id || iss.issueCode} className="flex items-center gap-2 text-[11px]">
-                <Badge variant="warning" size="sm">{iss.severity}</Badge>
-                <span className="font-semibold">{iss.issueCode}:</span>
-                <span>{iss.description}</span>
-              </div>
-            ))}
-          </div>
-          <div className="hidden">
-            <Link href="/admin/survey-responses/review" className="text-emerald-800 font-semibold underline text-[11px]">
-              View all issues in Data Quality Manager â
-            </Link>
-          </div>
         </div>
       )}
 

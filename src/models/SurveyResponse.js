@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { AnswerCodingSchema } from "@/models/schemas/answerCodingSchema";
 
 const AnswerSchema = new mongoose.Schema(
   {
@@ -174,6 +175,10 @@ const SurveyResponseSchema = new mongoose.Schema(
     },
     answers: {
       type: [AnswerSchema],
+      default: [],
+    },
+    answerCodings: {
+      type: [AnswerCodingSchema],
       default: [],
     },
     consent: {

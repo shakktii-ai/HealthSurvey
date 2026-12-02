@@ -30,8 +30,8 @@ export const CLASSIFICATION_META = {
   },
   unclassified: {
     key: "unclassified",
-    label: "Unclassified",
-    tone: "indigo",
+    label: "Not reviewed",
+    tone: "slate",
   },
   missing: {
     key: "missing",
@@ -88,6 +88,7 @@ export function parseQuestionIndicator(question) {
     return {
       code: sepMatch[1].trim().toUpperCase(),
       label: sepMatch[2].trim(),
+      hasExplicitPrefix: true,
     };
   }
 
@@ -98,6 +99,7 @@ export function parseQuestionIndicator(question) {
     return {
       code: derivedCode,
       label: rawIndicator || derivedCode,
+      hasExplicitPrefix: false,
     };
   }
 
@@ -110,12 +112,14 @@ export function parseQuestionIndicator(question) {
     return {
       code: normCode || rawCode,
       label: rawIndicator,
+      hasExplicitPrefix: false,
     };
   }
 
   return {
     code: rawCode,
     label: rawCode,
+    hasExplicitPrefix: false,
   };
 }
 
@@ -137,13 +141,15 @@ export function deriveIndicatorsFromQuestions(questions = [], responses = []) {
     if (!q || q.status === "archived") continue;
     if (!TRIANGULATION_CATEGORIES.has(q.category)) continue;
 
-    const { code, label } = parseQuestionIndicator(q);
+    const { code, label, hasExplicitPrefix } = parseQuestionIndicator(q);
     if (!code) continue;
 
     if (!byCode.has(code)) {
       byCode.set(code, {
         code,
         label,
+        hasExplicitLabel: hasExplicitPrefix,
+        fallbackText: q.category === "family" && q.text?.en ? q.text.en : "",
         isCoded: Boolean(q.isCoded),
         categories: new Set(),
         familyCode: null,
@@ -158,8 +164,19 @@ export function deriveIndicatorsFromQuestions(questions = [], responses = []) {
     const entry = byCode.get(code);
     entry.categories.add(q.category);
     if (q.isCoded) entry.isCoded = true;
-    if (label && (!entry.label || entry.label === entry.code)) {
+    if (q.category === "family" && q.text?.en && !entry.fallbackText) {
+      entry.fallbackText = q.text.en;
+    }
+
+    // Prefer explicit "C1 · Specific Label" over generic category-level labels,
+    // and prefer family label over ASHA/staff generic labels.
+    if (hasExplicitPrefix && label) {
       entry.label = label;
+      entry.hasExplicitLabel = true;
+    } else if (!entry.hasExplicitLabel && label) {
+      if (!entry.label || entry.label === entry.code || q.category === "family") {
+        entry.label = label;
+      }
     }
 
     const qCode = String(q.code || "").trim().toUpperCase();
@@ -174,10 +191,22 @@ export function deriveIndicatorsFromQuestions(questions = [], responses = []) {
   // Keep indicators that span multiple triangulation categories or are explicitly coded
   let indicators = Array.from(byCode.values())
     .filter((entry) => entry.categories.size >= 2 || entry.isCoded)
-    .map(({ categories, ...rest }) => ({
-      ...rest,
-      categoryCount: categories.size,
-    }));
+    .map(({ categories, hasExplicitLabel, fallbackText, ...rest }) => {
+      // If multiple indicators share the same generic label (no explicit "C1 · ..." prefix),
+      // use concise family question text when available so rows stay distinct.
+      let finalLabel = rest.label;
+      if (!hasExplicitLabel && fallbackText) {
+        const cleanSnippet = fallbackText.split(/[?.—]/)[0].trim();
+        if (cleanSnippet && cleanSnippet.length <= 65) {
+          finalLabel = cleanSnippet;
+        }
+      }
+      return {
+        ...rest,
+        label: finalLabel,
+        categoryCount: categories.size,
+      };
+    });
 
   // Fallback: derive from response answers if Question Bank produced no triangulated indicators
   if (indicators.length === 0 && Array.isArray(responses) && responses.length > 0) {

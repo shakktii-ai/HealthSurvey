@@ -65,10 +65,16 @@ export default async function AdminSurveyResponsesPage() {
             All Submissions
           </Link>
           <Link
+            href="/admin/survey-responses/coding"
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            Interview Reviews
+          </Link>
+          <Link
             href="/admin/survey-responses/review"
             className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
           >
-            Triangulation Review
+            Verification Review
           </Link>
         </div>
       </div>

@@ -13,6 +13,7 @@ import IndicatorReview, {
 } from "@/models/IndicatorReview";
 import { logAudit } from "@/lib/audit";
 import {
+  CLASSIFICATION_META,
   deriveIndicatorsFromQuestions,
   parseQuestionIndicator,
   parseAnswerClassification,
@@ -138,6 +139,58 @@ function buildAnswerMap(resp) {
   return map;
 }
 
+/**
+ * Resolves an indicator answer's classification & narrative strictly from
+ * explicit human review ratings saved in `answerCodings` (/admin/survey-responses/coding).
+ * Bulk-imported classification prefixes in raw answer text are stripped for display
+ * only and do NOT auto-mark an answer as Clear change / Mixed / No change.
+ */
+function resolveAnswerWithCoding(resp, qCode, answerMap = null) {
+  if (!resp || !qCode) {
+    return { classification: "missing", label: "Missing", narrative: "", notes: "", rawValue: null };
+  }
+  const upperCode = String(qCode).toUpperCase();
+  const ans = answerMap ? answerMap.get(upperCode) : buildAnswerMap(resp).get(upperCode);
+  const parsed = parseAnswerClassification(ans?.value);
+
+  const coding = Array.isArray(resp.answerCodings)
+    ? resp.answerCodings.find((c) => String(c.questionCode || "").toUpperCase() === upperCode)
+    : null;
+
+  if (coding && coding.classification && CLASSIFICATION_META[coding.classification]) {
+    return {
+      ...parsed,
+      classification: coding.classification,
+      label: CLASSIFICATION_META[coding.classification].label,
+      notes: coding.notes || parsed.notes,
+      codedByName: coding.codedByName || "",
+      codedAt: coding.codedAt || null,
+      starred: Boolean(coding.starred),
+      rawValue: ans?.value ?? null,
+    };
+  }
+
+  const hasRecordedAnswer =
+    Boolean(parsed.narrative) ||
+    (ans?.value !== null && ans?.value !== undefined && String(ans.value).trim() !== "");
+
+  if (hasRecordedAnswer) {
+    return {
+      ...parsed,
+      classification: "unclassified",
+      label: CLASSIFICATION_META.unclassified.label,
+      rawValue: ans?.value ?? null,
+    };
+  }
+
+  return {
+    ...parsed,
+    classification: "missing",
+    label: CLASSIFICATION_META.missing.label,
+    rawValue: null,
+  };
+}
+
 function buildFamilyIndicatorRows({
   family,
   familyResponse,
@@ -165,18 +218,12 @@ function buildFamilyIndicatorRows({
   }));
 
   return indicators.map((ind) => {
-    const famAns = ind.familyCode ? familyAnswerMap.get(ind.familyCode) : null;
-    const famParsed = parseAnswerClassification(famAns?.value);
-
-    const ashaAns = ind.ashaCode ? ashaAnswerMap.get(ind.ashaCode) : null;
-    const ashaParsed = parseAnswerClassification(ashaAns?.value);
-
-    const ltAns = ind.lightTouchCode ? lightTouchMap.get(ind.lightTouchCode) : null;
-    const ltParsed = parseAnswerClassification(ltAns?.value);
+    const famParsed = resolveAnswerWithCoding(familyResponse, ind.familyCode, familyAnswerMap);
+    const ashaParsed = resolveAnswerWithCoding(ashaResponse, ind.ashaCode, ashaAnswerMap);
+    const ltParsed = resolveAnswerWithCoding(lightTouchResponse, ind.lightTouchCode, lightTouchMap);
 
     const staffEvidence = staffAnswerMaps.map(({ resp, map }) => {
-      const ans = ind.facilityCode ? map.get(ind.facilityCode) : null;
-      const parsed = parseAnswerClassification(ans?.value);
+      const parsed = resolveAnswerWithCoding(resp, ind.facilityCode, map);
       return {
         responseId: resp._id.toString(),
         responseCode: resp.responseCode,
@@ -189,14 +236,14 @@ function buildFamilyIndicatorRows({
         label: parsed.label,
         narrative: parsed.narrative,
         notes: parsed.notes,
-        rawValue: ans?.value ?? null,
+        rawValue: parsed.rawValue ?? null,
       };
     });
 
     const doctorDetails = doctorEvidenceSources.map((dl) => {
       const qCode = ind.doctorCode || ind.facilityCode;
-      const ans = qCode ? dl.answerMap.get(qCode) : null;
-      const parsed = parseAnswerClassification(ans?.value);
+      const docSource = dl.response || dl.interview;
+      const parsed = resolveAnswerWithCoding(docSource, qCode, dl.answerMap);
       return {
         interviewId: dl.interview?._id?.toString() || null,
         interviewCode: dl.interview?.interviewCode || null,
@@ -285,7 +332,7 @@ async function loadDynamicIndicatorsForRound(projectId, roundId, responses = [])
     category: { $in: ["family", "asha", "facility_staff", "light_touch", "doctor", "govt_official"] },
     $or: [{ rounds: roundId }, { rounds: { $size: 0 } }, { rounds: { $exists: false } }],
   })
-    .select("category code indicator isCoded status rounds")
+    .select("category code indicator isCoded status rounds text")
     .lean();
 
   return {
@@ -807,18 +854,21 @@ export async function getIndicatorReviewMatrix(
       const rows = indicators.map((ind) => {
         // Doctor answer: prefer dedicated doctor answer, else facility_staff G-C* answer on doctor's response
         const docQCode = ind.doctorCode || ind.facilityCode || ind.code;
-        const rawDocAns =
-          docInterviewAnsMap.get(docQCode) ||
-          (ind.facilityCode ? docSurveyAnsMap.get(ind.facilityCode) : null) ||
-          docSurveyAnsMap.get(ind.code);
-        const docParsed = parseAnswerClassification(rawDocAns?.value);
+        const fromInt = resolveAnswerWithCoding(docInt, docQCode, docInterviewAnsMap);
+        const docParsed =
+          fromInt.classification !== "missing"
+            ? fromInt
+            : resolveAnswerWithCoding(
+                docSurveyResp,
+                ind.facilityCode || ind.code,
+                docSurveyAnsMap
+              );
 
         // Linked families combined evidence
         const famEntries = targetFamilies.map((tf) => {
           const tfId = getIdString(tf);
           const fResp = familyRespMap.get(tfId);
-          const fAns = ind.familyCode ? buildAnswerMap(fResp).get(ind.familyCode) : null;
-          const parsed = parseAnswerClassification(fAns?.value);
+          const parsed = resolveAnswerWithCoding(fResp, ind.familyCode);
           return {
             familyId: tfId,
             familyCode: tf.familyCode || "",
@@ -832,8 +882,7 @@ export async function getIndicatorReviewMatrix(
         // Corroborating facility peers + ASHAs
         const peerEntries = [];
         for (const pResp of facilityPeers) {
-          const ans = ind.facilityCode ? buildAnswerMap(pResp).get(ind.facilityCode) : null;
-          const parsed = parseAnswerClassification(ans?.value);
+          const parsed = resolveAnswerWithCoding(pResp, ind.facilityCode);
           peerEntries.push({
             staffName: pResp.stakeholder?.fullName || pResp.respondentName || "Staff",
             designation: pResp.stakeholder?.designation || "Facility Staff",
@@ -845,8 +894,7 @@ export async function getIndicatorReviewMatrix(
         for (const asha of facilityAshas) {
           const aResp = ashaRespMap.get(asha._id.toString());
           if (!aResp) continue;
-          const ans = ind.ashaCode ? buildAnswerMap(aResp).get(ind.ashaCode) : null;
-          const parsed = parseAnswerClassification(ans?.value);
+          const parsed = resolveAnswerWithCoding(aResp, ind.ashaCode);
           peerEntries.push({
             staffName: asha.fullName,
             designation: "ASHA",
@@ -982,18 +1030,16 @@ export async function getIndicatorReviewMatrix(
 
       const rows = respIndicators.map((ind) => {
         const qCode = getSourceQuestionCodeForCategory(ind, resp.category);
-        const ans = ansMap.get(qCode);
-        const parsed = parseAnswerClassification(ans?.value);
+        const parsed = resolveAnswerWithCoding(resp, qCode, ansMap);
 
         // Corroborate against catchment families & facility peers
         const famEntries = facFamilies.map((tf) => {
           const fResp = familyRespMap.get(getIdString(tf));
-          const fAns = ind.familyCode ? buildAnswerMap(fResp).get(ind.familyCode) : null;
           return {
             familyCode: tf.familyCode || "",
             responseId: fResp?._id?.toString() || null,
             responseCode: fResp?.responseCode || null,
-            ...parseAnswerClassification(fAns?.value),
+            ...resolveAnswerWithCoding(fResp, ind.familyCode),
           };
         });
         const famAgg = aggregateFacilityClassifications(famEntries);
@@ -1286,11 +1332,11 @@ async function recomputeSingleAutomaticStatus({
         ["doctor", "facility_staff"].includes(r.category)
     );
     const docQCode = indicator.doctorCode || indicator.facilityCode || indicator.code;
-    const docAns =
-      buildAnswerMap(docInt).get(docQCode) ||
-      (indicator.facilityCode ? buildAnswerMap(docResp).get(indicator.facilityCode) : null) ||
-      buildAnswerMap(docResp).get(indicator.code);
-    const docCls = parseAnswerClassification(docAns?.value).classification;
+    const fromInt = resolveAnswerWithCoding(docInt, docQCode);
+    const docCls =
+      fromInt.classification !== "missing"
+        ? fromInt.classification
+        : resolveAnswerWithCoding(docResp, indicator.facilityCode || indicator.code).classification;
 
     const targetFamIds =
       docInt.linkedFamilies?.length > 0
@@ -1303,8 +1349,7 @@ async function recomputeSingleAutomaticStatus({
       const fResp = allResponses.find(
         (r) => r.category === "family" && getIdString(r.family) === fId
       );
-      const ans = indicator.familyCode ? buildAnswerMap(fResp).get(indicator.familyCode) : null;
-      return parseAnswerClassification(ans?.value);
+      return resolveAnswerWithCoding(fResp, indicator.familyCode);
     });
     const famCls = aggregateFacilityClassifications(famEntries).classification;
 
@@ -1317,8 +1362,7 @@ async function recomputeSingleAutomaticStatus({
       )
       .map((r) => {
         const qC = r.category === "asha" ? indicator.ashaCode : indicator.facilityCode;
-        const ans = qC ? buildAnswerMap(r).get(qC) : null;
-        return parseAnswerClassification(ans?.value);
+        return resolveAnswerWithCoding(r, qC);
       });
     const peerCls = aggregateFacilityClassifications(peerEntries).classification;
 
@@ -1358,19 +1402,16 @@ async function recomputeSingleAutomaticStatus({
     }
 
     const qCode = getSourceQuestionCodeForCategory(indicator, resp.category);
-    const primaryCls = parseAnswerClassification(buildAnswerMap(resp).get(qCode)?.value).classification;
+    const primaryCls = resolveAnswerWithCoding(resp, qCode).classification;
     const facId = getIdString(resp.stakeholder?.facilityId || resp.family?.facility);
 
     const famEntries = resp.family
       ? [
-          parseAnswerClassification(
+          resolveAnswerWithCoding(
+            allResponses.find(
+              (r) => r.category === "family" && getIdString(r.family) === getIdString(resp.family)
+            ),
             indicator.familyCode
-              ? buildAnswerMap(
-                  allResponses.find(
-                    (r) => r.category === "family" && getIdString(r.family) === getIdString(resp.family)
-                  )
-                ).get(indicator.familyCode)?.value
-              : null
           ),
         ]
       : allResponses
@@ -1379,11 +1420,7 @@ async function recomputeSingleAutomaticStatus({
               r.category === "family" &&
               getIdString(r.family?.facility) === facId
           )
-          .map((r) =>
-            parseAnswerClassification(
-              indicator.familyCode ? buildAnswerMap(r).get(indicator.familyCode)?.value : null
-            )
-          );
+          .map((r) => resolveAnswerWithCoding(r, indicator.familyCode));
     const famCls = aggregateFacilityClassifications(famEntries).classification;
 
     const peerEntries = allResponses
@@ -1393,11 +1430,7 @@ async function recomputeSingleAutomaticStatus({
           r._id.toString() !== entityId &&
           getIdString(r.stakeholder?.facilityId) === facId
       )
-      .map((r) =>
-        parseAnswerClassification(
-          indicator.facilityCode ? buildAnswerMap(r).get(indicator.facilityCode)?.value : null
-        )
-      );
+      .map((r) => resolveAnswerWithCoding(r, indicator.facilityCode));
     const peerCls = aggregateFacilityClassifications(peerEntries).classification;
 
     return {
@@ -1455,17 +1488,13 @@ async function recomputeSingleAutomaticStatus({
   const ashaStakeholder = resolveFamilyAsha(family, allAshas, ashaRespMap);
   const ashaResponse = ashaStakeholder ? ashaRespMap.get(ashaStakeholder._id.toString()) || null : null;
 
-  const famAns = indicator.familyCode ? buildAnswerMap(familyResponse).get(indicator.familyCode) : null;
-  const ashaAns = indicator.ashaCode ? buildAnswerMap(ashaResponse).get(indicator.ashaCode) : null;
-
-  const staffEntries = Array.from(facilityByStaff.values()).map((resp) => {
-    const ans = indicator.facilityCode ? buildAnswerMap(resp).get(indicator.facilityCode) : null;
-    return parseAnswerClassification(ans?.value);
-  });
-
-  const famCls = parseAnswerClassification(famAns?.value).classification;
-  const ashaCls = parseAnswerClassification(ashaAns?.value).classification;
-  const facCls = aggregateFacilityClassifications(staffEntries).classification;
+  const famCls = resolveAnswerWithCoding(familyResponse, indicator.familyCode).classification;
+  const ashaCls = resolveAnswerWithCoding(ashaResponse, indicator.ashaCode).classification;
+  const facCls = aggregateFacilityClassifications(
+    Array.from(facilityByStaff.values()).map((resp) =>
+      resolveAnswerWithCoding(resp, indicator.facilityCode)
+    )
+  ).classification;
 
   return {
     entityCode: family.familyCode,

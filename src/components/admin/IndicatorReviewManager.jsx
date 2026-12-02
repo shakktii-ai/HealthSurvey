@@ -182,11 +182,11 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
       if (res.ok && json.success) {
         setData(json);
       } else {
-        setError(json.error || "Failed to load indicator triangulation matrix.");
+        setError(json.error || "Failed to load verification review matrix.");
       }
     } catch (err) {
       console.error("Fetch matrix error:", err);
-      setError("Network error while loading indicator review matrix.");
+      setError("Network error while loading verification review matrix.");
     } finally {
       setLoading(false);
     }
@@ -204,13 +204,13 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
           setData(json);
           setError("");
         } else {
-          setError(json.error || "Failed to load indicator triangulation matrix.");
+          setError(json.error || "Failed to load verification review matrix.");
         }
       })
       .catch((err) => {
         if (!active) return;
         console.error("Fetch matrix error:", err);
-        setError("Network error while loading indicator review matrix.");
+        setError("Network error while loading verification review matrix.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -397,7 +397,7 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
   const reviewTabs = [
     {
       key: "families",
-      label: "Families (Triangulation)",
+      label: "Families (Verification)",
       count: tabCounts.families ?? 0,
       icon: HomeIcon,
     },
@@ -503,7 +503,7 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
 
         <div className="text-[11px] text-slate-500 px-2">
           {viewMode === "families"
-            ? "Family + ASHA + Facility + Linked Doctor triangulation"
+            ? "Family + ASHA + Facility + Linked Doctor cross-verification"
             : viewMode === "doctors"
             ? "Doctor interviews corroborated against linked families & PHC peers"
             : "Individual ASHA, Facility Staff, Govt Official & Light-Touch reviews"}
@@ -545,7 +545,7 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
               <FilterIcon className="w-4 h-4 text-emerald-600" />
-              <span>Triangulation Filters & Review Scope</span>
+              <span>Verification Filters & Review Scope</span>
               {filters.familyId && viewMode === "families" && (
                 <button
                   type="button"
@@ -790,7 +790,7 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
       {(loading && items.length === 0) || (data.viewMode && data.viewMode !== viewMode) ? (
         <Card className="border-slate-200">
           <CardContent className="p-12 text-center text-xs text-slate-500">
-            Computing triangulation & review matrix...
+            Computing verification review matrix...
           </CardContent>
         </Card>
       ) : items.length === 0 ? (
@@ -1063,7 +1063,7 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
                 onClick={() => setModalShowEvidence((v) => !v)}
                 className="w-full px-3.5 py-2 flex items-center justify-between text-[11px] font-bold text-slate-700 hover:bg-slate-100/70 transition-colors"
               >
-                <span>Triangulation Evidence Summary</span>
+                <span>Verification Evidence Summary</span>
                 <span className="text-emerald-700">
                   {modalShowEvidence ? "Hide" : "Show"}
                 </span>
@@ -1238,7 +1238,7 @@ export default function IndicatorReviewManager({ initialFamilyId = "" }) {
                 onChange={(e) => setModalReason(e.target.value)}
                 placeholder={
                   isConfirmingFirstReview
-                    ? "Optional notes confirming this automatic triangulation status..."
+                    ? "Optional notes confirming this automatic verification status..."
                     : "Explain why the automatic status is being overridden..."
                 }
                 className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
