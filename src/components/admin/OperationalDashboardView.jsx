@@ -17,6 +17,7 @@ import {
   BuildingIcon,
   QuestionMarkCircleIcon,
   UploadIcon,
+  DatabaseIcon,
 } from "@/components/common/Icons";
 import Badge from "@/components/ui/Badge";
 
@@ -133,6 +134,7 @@ export default function OperationalDashboardView({ data }) {
 
   const quickActions = [
     { title: "Bulk Excel Import", href: "/admin/bulk-import", icon: UploadIcon },
+    { title: "CSV vs DB Compare", href: "/admin/survey-responses/compare", icon: DatabaseIcon },
     { title: "Verification Review", href: "/admin/survey-responses/review", icon: CheckCircleIcon },
     { title: "Create Project", href: "/admin/projects", icon: FolderIcon },
     { title: "Register Family", href: "/admin/families", icon: HomeIcon },
@@ -160,6 +162,13 @@ export default function OperationalDashboardView({ data }) {
           >
             <CheckCircleIcon className="w-3.5 h-3.5" />
             <span>Verification Review</span>
+          </Link>
+          <Link
+            href="/admin/survey-responses/compare"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 shadow-xs transition-colors"
+          >
+            <DatabaseIcon className="w-3.5 h-3.5 text-emerald-700" />
+            <span>CSV vs DB Compare</span>
           </Link>
           <Link
             href="/admin/bulk-import"

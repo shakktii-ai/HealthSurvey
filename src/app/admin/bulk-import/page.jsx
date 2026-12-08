@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { requireAuth } from "@/lib/auth";
 import BulkImportManager from "@/components/admin/BulkImportManager";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -48,6 +49,12 @@ export default async function AdminBulkImportPage() {
             Import Projects, Mandals, Facilities, Villages, Stakeholders, and Families with unified single-sheet Excel workbook.
           </p>
         </div>
+        <Link
+          href="/admin/survey-responses/compare"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition-colors shrink-0"
+        >
+          <span>CSV vs DB Compare →</span>
+        </Link>
       </div>
 
       <BulkImportManager />

@@ -76,6 +76,12 @@ export default async function AdminSurveyResponsesPage() {
           >
             Verification Review
           </Link>
+          <Link
+            href="/admin/survey-responses/compare"
+            className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            CSV vs DB Compare
+          </Link>
         </div>
       </div>
 
