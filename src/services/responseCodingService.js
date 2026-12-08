@@ -103,9 +103,87 @@ function buildCodingGuideHints(indicatorStr = "", questionText = "") {
 }
 
 /**
- * Resolves the ordered list of codable questions for a response from Question Bank + recorded answers.
+ * Formats a single Question + SurveyResponse answer + coding entry for the Interview Review UI.
  */
-function buildCodableQuestionsForResponse(response, categoryQuestions = [], revealSensitive = false) {
+function formatQuestionItem(q, ans, coding, code, response, revealSensitive, respondentLabel) {
+  const rawVal = ans?.value ?? null;
+  const parsed = parseAnswerClassification(rawVal);
+
+  let answerText = "";
+  if (Array.isArray(rawVal)) {
+    answerText = rawVal.join(", ");
+  } else if (typeof rawVal === "boolean") {
+    answerText = rawVal ? "Yes" : "No";
+  } else if (rawVal && typeof rawVal === "object" && rawVal.url) {
+    answerText = rawVal.url;
+  } else {
+    answerText =
+      parsed.narrative ||
+      (rawVal && typeof rawVal === "string" && parsed.classification === "unclassified"
+        ? rawVal
+        : parsed.label !== "Missing"
+        ? String(rawVal || "")
+        : "");
+  }
+
+  const indMeta = q ? parseQuestionIndicator(q) : { code, label: "" };
+  const indicatorDisplay =
+    q?.indicator || (indMeta.label ? `${indMeta.code} · ${indMeta.label}` : code);
+  const questionTextEn = q?.text?.en || ans?.questionTextSnapshot?.en || code;
+  const questionTextTe = q?.text?.te || ans?.questionTextSnapshot?.te || "";
+  const answerType = q?.answerType || ans?.answerType || "long_text";
+  const options = Array.isArray(q?.options)
+    ? q.options.map((o) => ({
+        code: o.code,
+        textEn: o.textEn,
+        textTe: o.textTe || "",
+        value: o.value,
+      }))
+    : [];
+
+  return {
+    questionCode: code,
+    indicator: indicatorDisplay,
+    indicatorCode: indMeta.code,
+    questionTextEn,
+    questionTextTe,
+    answerType,
+    options,
+    isRequired: Boolean(q?.isRequired),
+    respondentLabel:
+      response.category === "family" && !revealSensitive
+        ? response.respondentType || "Family"
+        : respondentLabel,
+    rawValue: rawVal,
+    answerText: typeof answerText === "string" ? answerText : String(answerText || ""),
+    answerNotes: parsed.notes || "",
+    importedClassificationHint:
+      parsed.classification !== "unclassified" && parsed.classification !== "missing"
+        ? parsed.classification
+        : null,
+    classification: coding?.classification || null,
+    starred: Boolean(coding?.starred),
+    notes: coding?.notes || "",
+    codedByName: coding?.codedByName || "",
+    codedAt: coding?.codedAt || null,
+    guideHints: buildCodingGuideHints(indicatorDisplay, questionTextEn),
+  };
+}
+
+function isCodableQuestion(q) {
+  const code = String(q.code || "").toUpperCase();
+  const ind = String(q.indicator || "").trim();
+  if (q.isCoded) return true;
+  if (/^[A-Z]+-C\d+$/i.test(code) || /^GO-\d+$/i.test(code) || /^C\d+$/i.test(code)) return true;
+  if (ind && !["benefit", "baseline profile"].includes(ind.toLowerCase())) return true;
+  return false;
+}
+
+/**
+ * Resolves both codable indicator questions and any remaining background/profile questions
+ * for a response from Question Bank + recorded answers.
+ */
+function buildQuestionsForResponse(response, categoryQuestions = [], revealSensitive = false) {
   const qByCode = new Map();
   for (const q of categoryQuestions) {
     if (q.status === "archived") continue;
@@ -122,39 +200,57 @@ function buildCodableQuestionsForResponse(response, categoryQuestions = [], reve
     codingByCode.set(String(c.questionCode || "").toUpperCase(), c);
   }
 
-  // Determine ordered codable question codes:
-  // Prefer Question Bank questions that have an indicator (excluding non-coded background/profile like B1/B2/FP-*)
   const codableFromBank = categoryQuestions
-    .filter((q) => {
-      if (q.status === "archived") return false;
-      const code = String(q.code || "").toUpperCase();
-      const ind = String(q.indicator || "").trim();
-      if (q.isCoded) return true;
-      if (/^[A-Z]+-C\d+$/i.test(code) || /^GO-\d+$/i.test(code) || /^C\d+$/i.test(code)) return true;
-      if (ind && !["benefit", "baseline profile"].includes(ind.toLowerCase())) return true;
-      return false;
-    })
+    .filter((q) => q.status !== "archived" && isCodableQuestion(q))
     .sort((a, b) =>
       String(a.code).localeCompare(String(b.code), undefined, { numeric: true, sensitivity: "base" })
     );
 
-  const orderedCodes = [];
-  const seen = new Set();
+  const orderedCodableCodes = [];
+  const seenCodable = new Set();
 
   for (const q of codableFromBank) {
     const code = String(q.code || "").toUpperCase();
-    if (!seen.has(code)) {
-      seen.add(code);
-      orderedCodes.push(code);
+    if (!seenCodable.has(code)) {
+      seenCodable.add(code);
+      orderedCodableCodes.push(code);
     }
   }
 
   // Include any recorded answer codes that represent indicator questions not in bank
   for (const [code] of ansByCode.entries()) {
-    if (seen.has(code)) continue;
+    if (seenCodable.has(code)) continue;
     if (/^(?:F|A|G|L|D|GO)[-_]?C?\d+$/i.test(code) || codableFromBank.length === 0) {
-      seen.add(code);
-      orderedCodes.push(code);
+      seenCodable.add(code);
+      orderedCodableCodes.push(code);
+    }
+  }
+
+  // Collect all remaining Question Bank & recorded questions (background/profile like B1, FP-*)
+  const otherFromBank = categoryQuestions
+    .filter((q) => q.status !== "archived" && !seenCodable.has(String(q.code || "").toUpperCase()))
+    .sort((a, b) => {
+      const orderDiff = (a.order ?? 9999) - (b.order ?? 9999);
+      if (orderDiff !== 0) return orderDiff;
+      return String(a.code).localeCompare(String(b.code), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+    });
+
+  const orderedOtherCodes = [];
+  const seenOther = new Set();
+  for (const q of otherFromBank) {
+    const code = String(q.code || "").toUpperCase();
+    if (!seenOther.has(code)) {
+      seenOther.add(code);
+      orderedOtherCodes.push(code);
+    }
+  }
+  for (const [code] of ansByCode.entries()) {
+    if (!seenCodable.has(code) && !seenOther.has(code)) {
+      seenOther.add(code);
+      orderedOtherCodes.push(code);
     }
   }
 
@@ -164,56 +260,35 @@ function buildCodableQuestionsForResponse(response, categoryQuestions = [], reve
     CATEGORY_LABELS[response.category] ||
     "Respondent";
 
-  const items = orderedCodes.map((code) => {
-    const q = qByCode.get(code);
-    const ans = ansByCode.get(code);
-    const coding = codingByCode.get(code);
+  const codableItems = orderedCodableCodes.map((code) =>
+    formatQuestionItem(
+      qByCode.get(code),
+      ansByCode.get(code),
+      codingByCode.get(code),
+      code,
+      response,
+      revealSensitive,
+      respondentLabel
+    )
+  );
 
-    const rawVal = ans?.value ?? null;
-    const parsed = parseAnswerClassification(rawVal);
-    const verbatimText =
-      parsed.narrative ||
-      (rawVal && typeof rawVal === "string" && parsed.classification === "unclassified"
-        ? rawVal
-        : parsed.label !== "Missing"
-        ? rawVal
-        : "");
+  const otherItems = orderedOtherCodes.map((code) =>
+    formatQuestionItem(
+      qByCode.get(code),
+      ansByCode.get(code),
+      codingByCode.get(code),
+      code,
+      response,
+      revealSensitive,
+      respondentLabel
+    )
+  );
 
-    const indMeta = q
-      ? parseQuestionIndicator(q)
-      : { code, label: "" };
-    const indicatorDisplay = q?.indicator || (indMeta.label ? `${indMeta.code} · ${indMeta.label}` : code);
-    const questionTextEn =
-      q?.text?.en || ans?.questionTextSnapshot?.en || code;
-    const questionTextTe =
-      q?.text?.te || ans?.questionTextSnapshot?.te || "";
+  return { codableItems, otherItems };
+}
 
-    return {
-      questionCode: code,
-      indicator: indicatorDisplay,
-      indicatorCode: indMeta.code,
-      questionTextEn,
-      questionTextTe,
-      respondentLabel:
-        response.category === "family" && !revealSensitive
-          ? response.respondentType || "Family"
-          : respondentLabel,
-      answerText: typeof verbatimText === "string" ? verbatimText : String(verbatimText || ""),
-      answerNotes: parsed.notes || "",
-      importedClassificationHint:
-        parsed.classification !== "unclassified" && parsed.classification !== "missing"
-          ? parsed.classification
-          : null,
-      classification: coding?.classification || null,
-      starred: Boolean(coding?.starred),
-      notes: coding?.notes || "",
-      codedByName: coding?.codedByName || "",
-      codedAt: coding?.codedAt || null,
-      guideHints: buildCodingGuideHints(indicatorDisplay, questionTextEn),
-    };
-  });
-
-  return items;
+function buildCodableQuestionsForResponse(response, categoryQuestions = [], revealSensitive = false) {
+  return buildQuestionsForResponse(response, categoryQuestions, revealSensitive).codableItems;
 }
 
 /**
@@ -547,10 +622,14 @@ export async function getCodingReviewDetail(responseId, { revealSensitive = fals
     status: { $ne: "archived" },
     $or: [{ rounds: roundId }, { rounds: { $size: 0 } }, { rounds: { $exists: false } }],
   })
-    .select("category code indicator isCoded text rounds status")
+    .select("category code indicator isCoded text answerType options isRequired order rounds status")
     .lean();
 
-  const items = buildCodableQuestionsForResponse(resp, questions, revealSensitive);
+  const { codableItems: items, otherItems: backgroundQuestions } = buildQuestionsForResponse(
+    resp,
+    questions,
+    revealSensitive
+  );
   const codedCount = items.filter((i) => Boolean(i.classification)).length;
 
   const designationOrCode =
@@ -563,6 +642,8 @@ export async function getCodingReviewDetail(responseId, { revealSensitive = fals
     item: {
       id: resp._id.toString(),
       responseCode: resp.responseCode,
+      status: resp.status,
+      revision: resp.revision || 1,
       interviewTitle: CATEGORY_INTERVIEW_TITLES[resp.category] || "Survey interview",
       category: resp.category,
       categoryLabel: CATEGORY_LABELS[resp.category] || resp.category,
@@ -588,6 +669,7 @@ export async function getCodingReviewDetail(responseId, { revealSensitive = fals
         isComplete: items.length > 0 && codedCount >= items.length,
       },
       questions: items,
+      backgroundQuestions,
     },
   };
 }
@@ -699,6 +781,179 @@ export async function updateQuestionCoding(
       notes: entry.notes,
       codedByName: entry.codedByName,
       codedAt: entry.codedAt,
+    },
+  };
+}
+
+/**
+ * Updates (or inserts) the recorded answer for a single question directly from the
+ * Interview Review page, archiving the prior snapshot in revisionHistory and writing an audit log.
+ */
+export async function updateResponseQuestionAnswer(
+  responseId,
+  { questionCode, answerText, answerNotes = "", answerValue, reason = "" },
+  actor
+) {
+  await connectToDatabase();
+
+  if (!actor || actor.role !== "superadmin") {
+    const err = new Error("Access denied. Only Superadmin can edit interview answers.");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (!responseId || !mongoose.Types.ObjectId.isValid(responseId)) {
+    const err = new Error("Invalid response ID");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const normCode = String(questionCode || "").trim().toUpperCase();
+  if (!normCode) {
+    const err = new Error("questionCode is required");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const doc = await SurveyResponse.findById(responseId);
+  if (!doc) {
+    const err = new Error("Survey response not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const qDoc = await Question.findOne({
+    project: doc.project,
+    category: doc.category,
+    code: normCode,
+  })
+    .select("code answerType text currentVersion options")
+    .lean();
+
+  if (!Array.isArray(doc.answers)) {
+    doc.answers = [];
+  }
+
+  const existingIdx = doc.answers.findIndex(
+    (a) => String(a.questionCode || "").toUpperCase() === normCode
+  );
+  const existingAns = existingIdx >= 0 ? doc.answers[existingIdx] : null;
+
+  if (!qDoc && !existingAns) {
+    const err = new Error(`Question ${normCode} was not found for this interview category.`);
+    err.statusCode = 404;
+    throw err;
+  }
+
+  // Compute new value cleanly
+  let nextValue;
+  if (answerValue !== undefined) {
+    nextValue = answerValue;
+  } else {
+    const cleanText = String(answerText ?? "").trim();
+    const cleanNotes = String(answerNotes ?? "").trim();
+    nextValue = cleanNotes ? `${cleanText} (Notes: ${cleanNotes})`.trim() : cleanText;
+  }
+
+  const now = new Date();
+  const actorId = actor.id || actor._id;
+  const previousRevision = doc.revision || 1;
+  const previousStatus = doc.status;
+  const previousAnswersSnapshot = doc.answers.map((a) =>
+    typeof a.toObject === "function" ? a.toObject() : { ...a }
+  );
+  const beforeValue = existingAns ? existingAns.value : null;
+
+  // Preserve historical revision if response was already submitted or amended
+  if (doc.status !== "draft") {
+    if (!Array.isArray(doc.revisionHistory)) {
+      doc.revisionHistory = [];
+    }
+    doc.revisionHistory.push({
+      revision: previousRevision,
+      submittedAt: doc.submittedAt || doc.updatedAt || now,
+      answers: previousAnswersSnapshot,
+      amendedBy: actorId,
+      reason: String(reason || "").trim() || `Edited ${normCode} answer in Interview Review`,
+    });
+    doc.revision = previousRevision + 1;
+    doc.status = "amended";
+  }
+
+  if (existingIdx >= 0) {
+    doc.answers[existingIdx].value = nextValue;
+    if (!doc.answers[existingIdx].questionTextSnapshot?.en && qDoc?.text?.en) {
+      doc.answers[existingIdx].questionTextSnapshot = {
+        en: qDoc.text.en,
+        te: qDoc.text.te || "",
+      };
+    }
+  } else {
+    doc.answers.push({
+      questionId: qDoc._id,
+      questionVersionId: null,
+      versionNumber: qDoc.currentVersion || 1,
+      questionCode: normCode,
+      answerType: qDoc.answerType || "long_text",
+      value: nextValue,
+      questionTextSnapshot: {
+        en: qDoc.text?.en || normCode,
+        te: qDoc.text?.te || "",
+      },
+    });
+  }
+
+  doc.lastSavedAt = now;
+  await doc.save();
+
+  await logAudit({
+    actor,
+    entityType: "SurveyResponse",
+    entityId: doc._id,
+    action: "UPDATE",
+    before: {
+      responseCode: doc.responseCode,
+      questionCode: normCode,
+      revision: previousRevision,
+      status: previousStatus,
+      value: beforeValue,
+    },
+    after: {
+      responseCode: doc.responseCode,
+      questionCode: normCode,
+      revision: doc.revision,
+      status: doc.status,
+      value: nextValue,
+    },
+  });
+
+  const parsedUpdated = parseAnswerClassification(nextValue);
+  let nextDisplayText = "";
+  if (Array.isArray(nextValue)) {
+    nextDisplayText = nextValue.join(", ");
+  } else if (typeof nextValue === "boolean") {
+    nextDisplayText = nextValue ? "Yes" : "No";
+  } else if (nextValue && typeof nextValue === "object" && nextValue.url) {
+    nextDisplayText = nextValue.url;
+  } else {
+    nextDisplayText =
+      parsedUpdated.narrative ||
+      (typeof nextValue === "string" && parsedUpdated.classification === "unclassified"
+        ? nextValue
+        : parsedUpdated.label !== "Missing"
+        ? String(nextValue || "")
+        : "");
+  }
+
+  return {
+    success: true,
+    responseStatus: doc.status,
+    revision: doc.revision,
+    updatedAnswer: {
+      questionCode: normCode,
+      rawValue: nextValue,
+      answerText: nextDisplayText,
+      answerNotes: parsedUpdated.notes || "",
     },
   };
 }

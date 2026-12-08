@@ -10,6 +10,8 @@ import {
   EyeIcon,
   EyeOffIcon,
   ArrowRightIcon,
+  EditIcon,
+  CheckCircleIcon,
 } from "@/components/common/Icons";
 
 const SCALE_OPTIONS = [
@@ -49,16 +51,254 @@ function formatDateShort(dateStr) {
   return isNaN(d.getTime()) ? "—" : d.toISOString().slice(0, 10);
 }
 
+/**
+ * Reusable inline answer display + superadmin editor supporting text, choices, yes/no, numbers, dates, and multi-select.
+ */
+function EditableAnswerBox({
+  question,
+  isEditing,
+  isSaving,
+  justSaved,
+  onStartEdit,
+  onCancelEdit,
+  onSaveAnswer,
+}) {
+  const [draftText, setDraftText] = useState(question.answerText || "");
+  const [draftNotes, setDraftNotes] = useState(question.answerNotes || "");
+  const [draftArray, setDraftArray] = useState(
+    Array.isArray(question.rawValue) ? question.rawValue : []
+  );
+  const [editReason, setEditReason] = useState("");
+
+  const hasOptions = Array.isArray(question.options) && question.options.length > 0;
+  const isMultiChoice = question.answerType === "multiple_choice" && hasOptions;
+  const isSelectChoice =
+    ["single_choice", "dropdown", "rating_scale"].includes(question.answerType) &&
+    hasOptions;
+  const isYesNo = question.answerType === "yes_no";
+  const isNumber = question.answerType === "number";
+
+  const handleOpen = () => {
+    setDraftText(question.answerText || "");
+    setDraftNotes(question.answerNotes || "");
+    setDraftArray(
+      Array.isArray(question.rawValue)
+        ? question.rawValue
+        : question.answerText
+        ? question.answerText.split(",").map((s) => s.trim()).filter(Boolean)
+        : []
+    );
+    setEditReason("");
+    onStartEdit(question.questionCode);
+  };
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    if (isMultiChoice) {
+      onSaveAnswer(question.questionCode, {
+        answerValue: draftArray,
+        reason: editReason,
+      });
+    } else if (isSelectChoice || isYesNo || isNumber) {
+      onSaveAnswer(question.questionCode, {
+        answerValue: draftText,
+        reason: editReason,
+      });
+    } else {
+      onSaveAnswer(question.questionCode, {
+        answerText: draftText,
+        answerNotes: draftNotes,
+        reason: editReason,
+      });
+    }
+  };
+
+  if (!isEditing) {
+    return (
+      <div className="rounded-xl bg-stone-50/90 border border-stone-200/70 px-4 py-3 text-xs text-slate-700 leading-relaxed flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="space-y-1 flex-1">
+          <div>
+            <span className="font-semibold text-slate-800">
+              {question.respondentLabel}:{" "}
+            </span>
+            {question.answerText ? (
+              <span className="whitespace-pre-wrap">{question.answerText}</span>
+            ) : (
+              <span className="text-slate-400 italic">No answer recorded.</span>
+            )}
+          </div>
+          {question.answerNotes && (
+            <div className="text-[11px] text-slate-500">Notes: {question.answerNotes}</div>
+          )}
+          {justSaved && (
+            <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 pt-0.5">
+              <CheckCircleIcon className="w-3.5 h-3.5" />
+              <span>Answer updated</span>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleOpen}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 transition-colors cursor-pointer shrink-0 self-start"
+        >
+          <EditIcon className="w-3 h-3" />
+          <span>Edit Answer</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={handleSave}
+      className="rounded-xl bg-emerald-50/50 border border-emerald-200 p-4 space-y-3 text-xs"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-bold text-emerald-900">
+          Edit Answer ({question.questionCode})
+        </span>
+        <span className="text-[10px] uppercase font-mono text-slate-500">
+          {question.answerType || "text"}
+        </span>
+      </div>
+
+      {isMultiChoice ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {question.options.map((opt) => {
+            const val = opt.value || opt.code;
+            const checked = draftArray.includes(val);
+            return (
+              <label
+                key={opt.code || val}
+                className="flex items-center gap-2 p-2 rounded-lg border border-slate-200 bg-white cursor-pointer hover:border-emerald-400"
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() =>
+                    setDraftArray((prev) =>
+                      prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]
+                    )
+                  }
+                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span className="text-slate-800">{opt.textEn || opt.value}</span>
+              </label>
+            );
+          })}
+        </div>
+      ) : isSelectChoice ? (
+        <select
+          value={draftText}
+          onChange={(e) => setDraftText(e.target.value)}
+          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-emerald-600"
+        >
+          <option value="">-- Select option --</option>
+          {question.options.map((opt) => {
+            const val = opt.value || opt.code;
+            return (
+              <option key={opt.code || val} value={val}>
+                {opt.textEn || val}
+              </option>
+            );
+          })}
+          {draftText &&
+            !question.options.some((o) => (o.value || o.code) === draftText) && (
+              <option value={draftText}>{draftText} (Existing)</option>
+            )}
+        </select>
+      ) : isYesNo ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {["Yes", "No"].map((choice) => {
+            const active = draftText.toLowerCase() === choice.toLowerCase();
+            return (
+              <button
+                key={choice}
+                type="button"
+                onClick={() => setDraftText(choice)}
+                className={`px-4 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                  active
+                    ? "bg-emerald-600 text-white border-emerald-600"
+                    : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+                }`}
+              >
+                {choice}
+              </button>
+            );
+          })}
+        </div>
+      ) : isNumber ? (
+        <input
+          type="number"
+          step="any"
+          value={draftText}
+          onChange={(e) => setDraftText(e.target.value)}
+          placeholder="Enter numeric value..."
+          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-emerald-600"
+        />
+      ) : (
+        <div className="space-y-2">
+          <textarea
+            rows={3}
+            value={draftText}
+            onChange={(e) => setDraftText(e.target.value)}
+            placeholder="Enter updated interview response..."
+            className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
+          />
+          <input
+            type="text"
+            value={draftNotes}
+            onChange={(e) => setDraftNotes(e.target.value)}
+            placeholder="Supporting notes (optional)..."
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-emerald-600"
+          />
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+        <input
+          type="text"
+          value={editReason}
+          onChange={(e) => setEditReason(e.target.value)}
+          placeholder="Correction reason (optional, saved in revision history)..."
+          className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] text-slate-800 focus:outline-none focus:border-emerald-600"
+        />
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onCancelEdit(question.questionCode)}
+            disabled={isSaving}
+          >
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={isSaving}>
+            {isSaving ? "Saving..." : "Save Answer"}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
 export default function ResponseCodingDetail({ responseId }) {
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revealSensitive, setRevealSensitive] = useState(false);
 
-  // Track which questionCode is currently saving
+  // Track which questionCode is currently saving coding/classification
   const [savingCodes, setSavingCodes] = useState({});
   // Track which questionCode has its Potential answers guide open
   const [openGuides, setOpenGuides] = useState({});
+  // Track inline answer editing state per questionCode
+  const [editingAnswers, setEditingAnswers] = useState({});
+  const [savingAnswers, setSavingAnswers] = useState({});
+  const [savedAnswerBadges, setSavedAnswerBadges] = useState({});
+  const [showBackgroundSection, setShowBackgroundSection] = useState(true);
 
   const loadDetail = useCallback(
     async (reveal = false) => {
@@ -248,6 +488,63 @@ export default function ResponseCodingDetail({ responseId }) {
     }
   };
 
+  /**
+   * Saves an admin-edited question answer directly from Interview Review.
+   */
+  const handleSaveEditedAnswer = async (questionCode, payload) => {
+    if (!item) return;
+    setSavingAnswers((prev) => ({ ...prev, [questionCode]: true }));
+    setError("");
+
+    try {
+      const res = await fetch(`/api/admin/response-coding/${responseId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_answer",
+          questionCode,
+          ...payload,
+        }),
+      });
+
+      const json = await res.json();
+      if (res.ok && json.success && json.updatedAnswer) {
+        const patchQuestion = (list) =>
+          (list || []).map((q) =>
+            q.questionCode === questionCode
+              ? {
+                  ...q,
+                  rawValue: json.updatedAnswer.rawValue,
+                  answerText: json.updatedAnswer.answerText,
+                  answerNotes: json.updatedAnswer.answerNotes,
+                }
+              : q
+          );
+
+        setItem((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: json.responseStatus || prev.status,
+                revision: json.revision || prev.revision,
+                questions: patchQuestion(prev.questions),
+                backgroundQuestions: patchQuestion(prev.backgroundQuestions),
+              }
+            : prev
+        );
+        setEditingAnswers((prev) => ({ ...prev, [questionCode]: false }));
+        setSavedAnswerBadges((prev) => ({ ...prev, [questionCode]: true }));
+      } else {
+        setError(json.error || "Failed to update answer.");
+      }
+    } catch (err) {
+      console.error("Update answer error:", err);
+      setError("Network error while saving updated answer.");
+    } finally {
+      setSavingAnswers((prev) => ({ ...prev, [questionCode]: false }));
+    }
+  };
+
   if (loading && !item) {
     return (
       <Card className="border-slate-200">
@@ -267,6 +564,7 @@ export default function ResponseCodingDetail({ responseId }) {
   }
 
   const { progress } = item;
+  const backgroundQuestions = item.backgroundQuestions || [];
 
   return (
     <div className="space-y-5">
@@ -317,9 +615,16 @@ export default function ResponseCodingDetail({ responseId }) {
       {/* Interview Header (matches Screenshot 2) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            {item.interviewTitle}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              {item.interviewTitle}
+            </h1>
+            {item.status === "amended" && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-800 border border-sky-200">
+                Amended (v{item.revision || 2})
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-500 mt-1">
             {item.roundName || item.roundCode} · {item.categoryLabel} · {item.designationOrCode} ·{" "}
             {item.mode} · {formatDateShort(item.interviewDate)}
@@ -391,6 +696,74 @@ export default function ResponseCodingDetail({ responseId }) {
         </CardContent>
       </Card>
 
+      {/* Background / Episode / Profile Questions (All editable by admin) */}
+      {backgroundQuestions.length > 0 && (
+        <Card className="border-slate-200/90 shadow-2xs overflow-hidden">
+          <div className="px-5 py-3 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Background & Profile Questions ({backgroundQuestions.length})
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Episode context and profile answers can be edited inline below.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBackgroundSection((v) => !v)}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+            >
+              {showBackgroundSection ? "Hide" : "Show"}
+            </button>
+          </div>
+
+          {showBackgroundSection && (
+            <CardContent className="p-5 space-y-4">
+              {backgroundQuestions.map((q) => (
+                <div
+                  key={q.questionCode}
+                  className="p-4 rounded-xl border border-slate-200/80 bg-white space-y-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-slate-800">
+                      {q.questionCode}
+                    </span>
+                    {q.indicator && q.indicator !== q.questionCode && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                        {q.indicator}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                      {q.questionTextEn}
+                    </h3>
+                    {q.questionTextTe && (
+                      <p className="text-xs text-slate-500">{q.questionTextTe}</p>
+                    )}
+                  </div>
+
+                  <EditableAnswerBox
+                    question={q}
+                    isEditing={Boolean(editingAnswers[q.questionCode])}
+                    isSaving={Boolean(savingAnswers[q.questionCode])}
+                    justSaved={Boolean(savedAnswerBadges[q.questionCode])}
+                    onStartEdit={(code) =>
+                      setEditingAnswers((prev) => ({ ...prev, [code]: true }))
+                    }
+                    onCancelEdit={(code) =>
+                      setEditingAnswers((prev) => ({ ...prev, [code]: false }))
+                    }
+                    onSaveAnswer={handleSaveEditedAnswer}
+                  />
+                </div>
+              ))}
+            </CardContent>
+          )}
+        </Card>
+      )}
+
       {/* Question Coding Cards (matches Screenshots 2 & 3) */}
       <div className="space-y-4">
         {item.questions.map((q) => {
@@ -442,22 +815,20 @@ export default function ResponseCodingDetail({ responseId }) {
                   )}
                 </div>
 
-                {/* Verbatim Respondent Quote Box */}
-                <div className="rounded-xl bg-stone-50/90 border border-stone-200/70 px-4 py-3 text-xs text-slate-700 leading-relaxed">
-                  <span className="font-semibold text-slate-800">
-                    {q.respondentLabel}:{" "}
-                  </span>
-                  {q.answerText ? (
-                    <span>{q.answerText}</span>
-                  ) : (
-                    <span className="text-slate-400 italic">No answer recorded.</span>
-                  )}
-                  {q.answerNotes && (
-                    <div className="mt-1 text-[11px] text-slate-500">
-                      Notes: {q.answerNotes}
-                    </div>
-                  )}
-                </div>
+                {/* Editable Verbatim Respondent Quote Box */}
+                <EditableAnswerBox
+                  question={q}
+                  isEditing={Boolean(editingAnswers[q.questionCode])}
+                  isSaving={Boolean(savingAnswers[q.questionCode])}
+                  justSaved={Boolean(savedAnswerBadges[q.questionCode])}
+                  onStartEdit={(code) =>
+                    setEditingAnswers((prev) => ({ ...prev, [code]: true }))
+                  }
+                  onCancelEdit={(code) =>
+                    setEditingAnswers((prev) => ({ ...prev, [code]: false }))
+                  }
+                  onSaveAnswer={handleSaveEditedAnswer}
+                />
 
                 {/* Divider */}
                 <div className="border-t border-slate-100 pt-3 space-y-3">

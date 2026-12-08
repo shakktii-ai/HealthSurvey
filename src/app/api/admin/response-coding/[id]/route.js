@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth";
 import {
   getCodingReviewDetail,
   updateQuestionCoding,
+  updateResponseQuestionAnswer,
 } from "@/services/responseCodingService";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +45,25 @@ export async function PATCH(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
+
+    if (
+      body.action === "update_answer" ||
+      body.answerText !== undefined ||
+      body.answerValue !== undefined
+    ) {
+      const result = await updateResponseQuestionAnswer(
+        id,
+        {
+          questionCode: body.questionCode,
+          answerText: body.answerText,
+          answerNotes: body.answerNotes,
+          answerValue: body.answerValue,
+          reason: body.reason,
+        },
+        auth.user
+      );
+      return NextResponse.json(result, { status: 200 });
+    }
 
     const result = await updateQuestionCoding(
       id,
