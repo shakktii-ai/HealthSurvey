@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
+import { cookies } from "next/headers";
+import {
+  requireAuth,
+  COOKIE_NAME,
+  createSessionToken,
+  getCookieOptions,
+} from "@/lib/auth";
 import {
   listUsers,
   createUser,
   toggleUserStatus,
+  updateUserRole,
 } from "@/services/userService";
 
 /**
@@ -88,13 +95,44 @@ export async function PATCH(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    const { userId, status } = body;
+    const { userId, status, role } = body;
 
-    if (!userId || !status) {
+    if (!userId || (!status && !role)) {
       return NextResponse.json(
-        { success: false, error: "userId and status are required" },
+        { success: false, error: "userId and either role or status are required" },
         { status: 400 }
       );
+    }
+
+    if (role) {
+      const roleResult = await updateUserRole(userId, role, auth.user);
+      if (!roleResult.success) {
+        return NextResponse.json(
+          { success: false, error: roleResult.error },
+          { status: roleResult.status }
+        );
+      }
+
+      // Refresh own signed session cookie if Superadmin changed their own role
+      if (String(userId) === String(auth.user.id)) {
+        const cookieStore = await cookies();
+        cookieStore.set(
+          COOKIE_NAME,
+          createSessionToken(roleResult.user),
+          getCookieOptions()
+        );
+      }
+
+      if (!status) {
+        return NextResponse.json(
+          {
+            success: true,
+            message: `User role updated to ${role}`,
+            user: roleResult.user,
+          },
+          { status: 200 }
+        );
+      }
     }
 
     const result = await toggleUserStatus(userId, status, auth.user.id);
@@ -115,9 +153,9 @@ export async function PATCH(request) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Update user status error:", error);
+    console.error("Update user error:", error);
     return NextResponse.json(
-      { success: false, error: "Failed to update user status" },
+      { success: false, error: "Failed to update user" },
       { status: 500 }
     );
   }

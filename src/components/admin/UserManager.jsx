@@ -9,7 +9,6 @@ import {
   CardDescription,
   CardContent,
 } from "@/components/ui/Card";
-import Badge from "@/components/ui/Badge";
 import {
   UsersIcon,
   UserPlusIcon,
@@ -29,6 +28,7 @@ export default function UserManager({ currentUser }) {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("field_worker");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [updatingRoleId, setUpdatingRoleId] = useState("");
 
   useEffect(() => {
     fetchUsers();
@@ -106,6 +106,73 @@ export default function UserManager({ currentUser }) {
     }
   }
 
+  async function handleChangeRole(user, nextRole) {
+    if (!nextRole || nextRole === user.role) return;
+    setError("");
+    setActionMessage("");
+
+    const roleLabel =
+      nextRole === "superadmin"
+        ? "Superadmin"
+        : nextRole === "field_worker"
+        ? "Field Worker"
+        : "Donor";
+
+    if (
+      user.role === "superadmin" &&
+      nextRole !== "superadmin" &&
+      !confirm(
+        `Change "${user.name}" from Superadmin to ${roleLabel}? They will lose Superadmin access immediately.`
+      )
+    ) {
+      return;
+    }
+
+    if (
+      user.role !== "superadmin" &&
+      nextRole === "superadmin" &&
+      !confirm(
+        `Promote "${user.name}" to Superadmin? They will receive full administrative rights.`
+      )
+    ) {
+      return;
+    }
+
+    setUpdatingRoleId(user.id);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, role: nextRole }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to update role");
+      }
+
+      setUsers((prev) =>
+        prev.map((item) => (item.id === user.id ? data.user : item))
+      );
+      setActionMessage(`Role for "${user.name}" updated to ${roleLabel}.`);
+
+      if (user.id === currentUser?.id) {
+        window.dispatchEvent(
+          new CustomEvent("auth-changed", { detail: { user: data.user } })
+        );
+        if (nextRole !== "superadmin") {
+          window.location.assign(
+            nextRole === "field_worker" ? "/field/dashboard" : "/donor/dashboard"
+          );
+        }
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUpdatingRoleId("");
+    }
+  }
+
   return (
     <div className="space-y-6">
       {/* Notifications */}
@@ -135,7 +202,7 @@ export default function UserManager({ currentUser }) {
                 <div>
                   <CardTitle className="text-base">Create New User</CardTitle>
                   <CardDescription>
-                    Add a Field Worker or Donor account.
+                    Add a Field Worker, Donor, or Superadmin account.
                   </CardDescription>
                 </div>
               </div>
@@ -255,11 +322,6 @@ export default function UserManager({ currentUser }) {
                     ) : (
                       users.map((u) => {
                         const isSelf = u.id === currentUser?.id;
-                        const roleVariants = {
-                          superadmin: "primary",
-                          field_worker: "info",
-                          donor: "neutral",
-                        };
 
                         return (
                           <tr key={u.id} className="hover:bg-slate-50/50">
@@ -272,17 +334,39 @@ export default function UserManager({ currentUser }) {
                               </div>
                             </td>
                             <td className="py-3 px-3">
-                              <Badge variant={roleVariants[u.role] || "neutral"} size="sm">
-                                {u.role}
-                              </Badge>
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  aria-label={`Role for ${u.name}`}
+                                  value={u.role}
+                                  disabled={updatingRoleId === u.id}
+                                  onChange={(e) => handleChangeRole(u, e.target.value)}
+                                  className={`rounded-lg border px-2 py-1 text-[11px] font-semibold focus:border-emerald-500 focus:outline-none cursor-pointer ${
+                                    u.role === "superadmin"
+                                      ? "bg-emerald-50 border-emerald-300 text-emerald-800"
+                                      : u.role === "field_worker"
+                                      ? "bg-sky-50 border-sky-200 text-sky-800"
+                                      : "bg-slate-50 border-slate-200 text-slate-700"
+                                  }`}
+                                >
+                                  <option value="field_worker">field_worker</option>
+                                  <option value="donor">donor</option>
+                                  <option value="superadmin">superadmin</option>
+                                </select>
+                                {updatingRoleId === u.id && (
+                                  <span className="text-[10px] text-slate-400">Saving...</span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3 px-3">
-                              <Badge
-                                variant={u.status === "active" ? "success" : "danger"}
-                                size="sm"
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                  u.status === "active"
+                                    ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                                    : "bg-rose-50 text-rose-800 border-rose-200"
+                                }`}
                               >
                                 {u.status}
-                              </Badge>
+                              </span>
                             </td>
                             <td className="py-3 px-3 text-slate-500">
                               {u.lastLoginAt
