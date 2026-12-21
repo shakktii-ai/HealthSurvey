@@ -12,6 +12,7 @@ import {
   ArrowRightIcon,
   EditIcon,
   CheckCircleIcon,
+  TrashIcon,
 } from "@/components/common/Icons";
 
 const SCALE_OPTIONS = [
@@ -58,10 +59,12 @@ function EditableAnswerBox({
   question,
   isEditing,
   isSaving,
+  isDeleting,
   justSaved,
   onStartEdit,
   onCancelEdit,
   onSaveAnswer,
+  onDeleteEmpty,
 }) {
   const [draftText, setDraftText] = useState(question.answerText || "");
   const [draftNotes, setDraftNotes] = useState(question.answerNotes || "");
@@ -113,6 +116,8 @@ function EditableAnswerBox({
     }
   };
 
+  const isEmptyQuestion = !question.answerText && !question.answerNotes;
+
   if (!isEditing) {
     return (
       <div className="rounded-xl bg-stone-50/90 border border-stone-200/70 px-4 py-3 text-xs text-slate-700 leading-relaxed flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -138,14 +143,28 @@ function EditableAnswerBox({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpen}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 transition-colors cursor-pointer shrink-0 self-start"
-        >
-          <EditIcon className="w-3 h-3" />
-          <span>Edit Answer</span>
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0 self-start">
+          <button
+            type="button"
+            onClick={handleOpen}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300 transition-colors cursor-pointer"
+          >
+            <EditIcon className="w-3 h-3" />
+            <span>Edit Answer</span>
+          </button>
+
+          {isEmptyQuestion && onDeleteEmpty && (
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => onDeleteEmpty(question.questionCode)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <TrashIcon className="w-3 h-3" />
+              <span>{isDeleting ? "Deleting..." : "Delete"}</span>
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -294,9 +313,11 @@ export default function ResponseCodingDetail({ responseId }) {
   const [savingCodes, setSavingCodes] = useState({});
   // Track which questionCode has its Potential answers guide open
   const [openGuides, setOpenGuides] = useState({});
-  // Track inline answer editing state per questionCode
+  // Track inline answer editing & deletion state per questionCode
   const [editingAnswers, setEditingAnswers] = useState({});
   const [savingAnswers, setSavingAnswers] = useState({});
+  const [deletingCodes, setDeletingCodes] = useState({});
+  const [deletingAllEmpty, setDeletingAllEmpty] = useState(false);
   const [savedAnswerBadges, setSavedAnswerBadges] = useState({});
   const [showBackgroundSection, setShowBackgroundSection] = useState(true);
 
@@ -545,6 +566,80 @@ export default function ResponseCodingDetail({ responseId }) {
     }
   };
 
+  /**
+   * Deletes one empty question (with no recorded answer) or all empty questions on this survey.
+   */
+  const handleDeleteEmptyQuestion = async (questionCode) => {
+    if (!item) return;
+    setDeletingCodes((prev) => ({ ...prev, [questionCode]: true }));
+    setError("");
+    try {
+      const res = await fetch(`/api/admin/response-coding/${responseId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete_empty_question",
+          questionCode,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setItem((prev) =>
+          prev
+            ? {
+                ...prev,
+                questions: json.questions || prev.questions,
+                backgroundQuestions: json.backgroundQuestions || [],
+                progress: json.progress || prev.progress,
+              }
+            : prev
+        );
+      } else {
+        setError(json.error || "Failed to delete empty question.");
+      }
+    } catch (err) {
+      console.error("Delete empty question error:", err);
+      setError("Network error while deleting empty question.");
+    } finally {
+      setDeletingCodes((prev) => ({ ...prev, [questionCode]: false }));
+    }
+  };
+
+  const handleDeleteAllEmpty = async () => {
+    if (!item) return;
+    setDeletingAllEmpty(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/admin/response-coding/${responseId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "delete_all_empty_questions",
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setItem((prev) =>
+          prev
+            ? {
+                ...prev,
+                questions: json.questions || prev.questions,
+                backgroundQuestions: json.backgroundQuestions || [],
+                progress: json.progress || prev.progress,
+              }
+            : prev
+        );
+      } else {
+        setError(json.error || "Failed to delete empty questions.");
+      }
+    } catch (err) {
+      console.error("Delete all empty questions error:", err);
+      setError("Network error while deleting empty questions.");
+    } finally {
+      setDeletingAllEmpty(false);
+    }
+  };
+
   if (loading && !item) {
     return (
       <Card className="border-slate-200">
@@ -565,6 +660,9 @@ export default function ResponseCodingDetail({ responseId }) {
 
   const { progress } = item;
   const backgroundQuestions = item.backgroundQuestions || [];
+  const emptyQuestionsCount = [...backgroundQuestions, ...(item.questions || [])].filter(
+    (q) => !q.answerText && !q.answerNotes
+  ).length;
 
   return (
     <div className="space-y-5">
@@ -578,6 +676,21 @@ export default function ResponseCodingDetail({ responseId }) {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          {emptyQuestionsCount > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={deletingAllEmpty}
+              onClick={handleDeleteAllEmpty}
+              className="text-xs rounded-xl border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+            >
+              <TrashIcon className="w-3.5 h-3.5 mr-1.5" />
+              {deletingAllEmpty
+                ? "Deleting..."
+                : `Delete Empty Questions (${emptyQuestionsCount})`}
+            </Button>
+          )}
+
           {item.category === "family" && (
             <Button
               variant="outline"
@@ -748,6 +861,7 @@ export default function ResponseCodingDetail({ responseId }) {
                     question={q}
                     isEditing={Boolean(editingAnswers[q.questionCode])}
                     isSaving={Boolean(savingAnswers[q.questionCode])}
+                    isDeleting={Boolean(deletingCodes[q.questionCode])}
                     justSaved={Boolean(savedAnswerBadges[q.questionCode])}
                     onStartEdit={(code) =>
                       setEditingAnswers((prev) => ({ ...prev, [code]: true }))
@@ -756,6 +870,7 @@ export default function ResponseCodingDetail({ responseId }) {
                       setEditingAnswers((prev) => ({ ...prev, [code]: false }))
                     }
                     onSaveAnswer={handleSaveEditedAnswer}
+                    onDeleteEmpty={handleDeleteEmptyQuestion}
                   />
                 </div>
               ))}
@@ -820,6 +935,7 @@ export default function ResponseCodingDetail({ responseId }) {
                   question={q}
                   isEditing={Boolean(editingAnswers[q.questionCode])}
                   isSaving={Boolean(savingAnswers[q.questionCode])}
+                  isDeleting={Boolean(deletingCodes[q.questionCode])}
                   justSaved={Boolean(savedAnswerBadges[q.questionCode])}
                   onStartEdit={(code) =>
                     setEditingAnswers((prev) => ({ ...prev, [code]: true }))
@@ -828,6 +944,7 @@ export default function ResponseCodingDetail({ responseId }) {
                     setEditingAnswers((prev) => ({ ...prev, [code]: false }))
                   }
                   onSaveAnswer={handleSaveEditedAnswer}
+                  onDeleteEmpty={handleDeleteEmptyQuestion}
                 />
 
                 {/* Divider */}

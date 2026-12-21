@@ -184,15 +184,23 @@ function isCodableQuestion(q) {
  * for a response from Question Bank + recorded answers.
  */
 function buildQuestionsForResponse(response, categoryQuestions = [], revealSensitive = false) {
+  const excludedSet = new Set(
+    (response.excludedQuestionCodes || []).map((c) => String(c || "").trim().toUpperCase())
+  );
+
   const qByCode = new Map();
   for (const q of categoryQuestions) {
     if (q.status === "archived") continue;
-    qByCode.set(String(q.code || "").toUpperCase(), q);
+    const code = String(q.code || "").toUpperCase();
+    if (excludedSet.has(code)) continue;
+    qByCode.set(code, q);
   }
 
   const ansByCode = new Map();
   for (const a of response.answers || []) {
-    ansByCode.set(String(a.questionCode || "").toUpperCase(), a);
+    const code = String(a.questionCode || "").toUpperCase();
+    if (excludedSet.has(code)) continue;
+    ansByCode.set(code, a);
   }
 
   const codingByCode = new Map();
@@ -201,7 +209,11 @@ function buildQuestionsForResponse(response, categoryQuestions = [], revealSensi
   }
 
   const codableFromBank = categoryQuestions
-    .filter((q) => q.status !== "archived" && isCodableQuestion(q))
+    .filter((q) => {
+      if (q.status === "archived") return false;
+      const code = String(q.code || "").toUpperCase();
+      return !excludedSet.has(code) && isCodableQuestion(q);
+    })
     .sort((a, b) =>
       String(a.code).localeCompare(String(b.code), undefined, { numeric: true, sensitivity: "base" })
     );
@@ -228,7 +240,11 @@ function buildQuestionsForResponse(response, categoryQuestions = [], revealSensi
 
   // Collect all remaining Question Bank & recorded questions (background/profile like B1, FP-*)
   const otherFromBank = categoryQuestions
-    .filter((q) => q.status !== "archived" && !seenCodable.has(String(q.code || "").toUpperCase()))
+    .filter((q) => {
+      if (q.status === "archived") return false;
+      const code = String(q.code || "").toUpperCase();
+      return !excludedSet.has(code) && !seenCodable.has(code);
+    })
     .sort((a, b) => {
       const orderDiff = (a.order ?? 9999) - (b.order ?? 9999);
       if (orderDiff !== 0) return orderDiff;
@@ -342,12 +358,15 @@ export async function listCodingReviews({
     query.category = category;
   }
 
-  const [rounds, responses, allQuestions, allFamilies] = await Promise.all([
+  const [rounds, responses, allQuestions, facilityDocs] = await Promise.all([
     SurveyRound.find({ project: projObjId })
       .select("name code status")
       .sort({ createdAt: 1 })
       .lean(),
     SurveyResponse.find(query)
+      .select(
+        "responseCode project surveyRound fieldWorker family stakeholder respondentType category submittedAt createdAt excludedQuestionCodes answers.questionCode answerCodings.questionCode answerCodings.classification answerCodings.starred answerCodings.codedByName answerCodings.codedAt"
+      )
       .populate("surveyRound", "name code")
       .populate("fieldWorker", "name email")
       .populate({
@@ -368,35 +387,21 @@ export async function listCodingReviews({
       project: projObjId,
       status: { $ne: "archived" },
     })
-      .select("category code indicator isCoded text rounds status")
+      .select("category code indicator isCoded rounds status")
       .lean(),
-    Family.find({ project: projObjId })
-      .populate("facility", "name code facilityType")
-      .select("facility")
-      .lean(),
+    mongoose.models.Facility
+      ? mongoose.models.Facility.find({ projectId: projObjId })
+          .select("name code facilityType")
+          .lean()
+      : Promise.resolve([]),
   ]);
 
-  // Load facility lookup for stakeholders whose facilityId isn't populated directly
-  const Facility = mongoose.models.Facility;
-  const facilityDocs = Facility
-    ? await Facility.find({ projectId: projObjId }).select("name code facilityType").lean()
-    : [];
   const facilityById = new Map(
     facilityDocs.map((f) => [
       f._id.toString(),
       { id: f._id.toString(), name: f.name, code: f.code, facilityType: f.facilityType },
     ])
   );
-  for (const fam of allFamilies) {
-    if (fam.facility?._id) {
-      facilityById.set(fam.facility._id.toString(), {
-        id: fam.facility._id.toString(),
-        name: fam.facility.name,
-        code: fam.facility.code,
-        facilityType: fam.facility.facilityType,
-      });
-    }
-  }
 
   const questionsByCategory = new Map();
   for (const q of allQuestions) {
@@ -954,6 +959,156 @@ export async function updateResponseQuestionAnswer(
       rawValue: nextValue,
       answerText: nextDisplayText,
       answerNotes: parsedUpdated.notes || "",
+    },
+  };
+}
+
+function isEmptyAnswerValue(val) {
+  if (val === null || val === undefined) return true;
+  if (typeof val === "boolean") return false;
+  if (Array.isArray(val)) return val.length === 0;
+  if (typeof val === "object") {
+    return !val.url && !val.text && !val.value && !val.narrative;
+  }
+  return String(val).trim() === "";
+}
+
+/**
+ * Removes one or all empty questions (questions without a recorded answer)
+ * from a SurveyResponse's Interview Review view without affecting Question Bank templates.
+ */
+export async function deleteEmptyQuestionFromResponse(
+  responseId,
+  { questionCode = "", deleteAllEmpty = false } = {},
+  actor
+) {
+  await connectToDatabase();
+
+  if (!actor || actor.role !== "superadmin") {
+    const err = new Error("Access denied. Only Superadmin can remove questions from review.");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (!responseId || !mongoose.Types.ObjectId.isValid(responseId)) {
+    const err = new Error("Invalid response ID");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const doc = await SurveyResponse.findById(responseId);
+  if (!doc) {
+    const err = new Error("Survey response not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const roundId = getIdString(doc.surveyRound);
+  const categoryQuestions = await Question.find({
+    project: getIdString(doc.project),
+    category: doc.category,
+    status: { $ne: "archived" },
+    $or: [{ rounds: roundId }, { rounds: { $size: 0 } }, { rounds: { $exists: false } }],
+  })
+    .select("category code indicator isCoded text answerType options isRequired order rounds status")
+    .lean();
+
+  const currentView = buildQuestionsForResponse(doc.toObject(), categoryQuestions, false);
+  const allVisible = [...currentView.codableItems, ...currentView.otherItems];
+  const emptyCodesInView = allVisible
+    .filter((q) => !q.answerText && !q.answerNotes && isEmptyAnswerValue(q.rawValue))
+    .map((q) => q.questionCode);
+
+  let targetCodes = [];
+  if (deleteAllEmpty) {
+    targetCodes = emptyCodesInView;
+  } else {
+    const normCode = String(questionCode || "").trim().toUpperCase();
+    if (!normCode) {
+      const err = new Error("questionCode is required");
+      err.statusCode = 400;
+      throw err;
+    }
+    const matching = allVisible.find((q) => q.questionCode === normCode);
+    if (!matching) {
+      const err = new Error(`Question ${normCode} is not present in this survey.`);
+      err.statusCode = 404;
+      throw err;
+    }
+    if (matching.answerText || matching.answerNotes || !isEmptyAnswerValue(matching.rawValue)) {
+      const err = new Error(
+        `Question ${normCode} already has a recorded answer. Only empty questions can be deleted.`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    targetCodes = [normCode];
+  }
+
+  if (targetCodes.length === 0) {
+    const codedCount = currentView.codableItems.filter((i) => Boolean(i.classification)).length;
+    return {
+      success: true,
+      deletedCodes: [],
+      questions: currentView.codableItems,
+      backgroundQuestions: currentView.otherItems,
+      progress: {
+        codedCount,
+        totalCount: currentView.codableItems.length,
+        isComplete:
+          currentView.codableItems.length > 0 &&
+          codedCount >= currentView.codableItems.length,
+      },
+    };
+  }
+
+  const targetSet = new Set(targetCodes);
+  const existingExcluded = new Set(
+    (doc.excludedQuestionCodes || []).map((c) => String(c || "").toUpperCase())
+  );
+  for (const c of targetCodes) existingExcluded.add(c);
+  doc.excludedQuestionCodes = Array.from(existingExcluded);
+
+  if (Array.isArray(doc.answers)) {
+    doc.answers = doc.answers.filter(
+      (a) => !targetSet.has(String(a.questionCode || "").toUpperCase())
+    );
+  }
+  if (Array.isArray(doc.answerCodings)) {
+    doc.answerCodings = doc.answerCodings.filter(
+      (c) => !targetSet.has(String(c.questionCode || "").toUpperCase())
+    );
+  }
+
+  doc.lastSavedAt = new Date();
+  await doc.save();
+
+  await logAudit({
+    actor,
+    entityType: "SurveyResponse",
+    entityId: doc._id,
+    action: "UPDATE",
+    after: {
+      responseCode: doc.responseCode,
+      action: deleteAllEmpty ? "DELETE_ALL_EMPTY_QUESTIONS" : "DELETE_EMPTY_QUESTION",
+      deletedQuestionCodes: targetCodes,
+    },
+  });
+
+  const updatedView = buildQuestionsForResponse(doc.toObject(), categoryQuestions, false);
+  const codedCount = updatedView.codableItems.filter((i) => Boolean(i.classification)).length;
+
+  return {
+    success: true,
+    deletedCodes: targetCodes,
+    questions: updatedView.codableItems,
+    backgroundQuestions: updatedView.otherItems,
+    progress: {
+      codedCount,
+      totalCount: updatedView.codableItems.length,
+      isComplete:
+        updatedView.codableItems.length > 0 &&
+        codedCount >= updatedView.codableItems.length,
     },
   };
 }

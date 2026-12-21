@@ -89,6 +89,7 @@ export async function proxy(request) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("callbackUrl", pathname);
       const response = NextResponse.redirect(loginUrl);
+      response.headers.set("Cache-Control", "private, no-store, max-age=0");
       // Immediately clear invalid/expired/stale cookies to prevent redirect loops
       if (token) {
         response.cookies.delete(COOKIE_NAME);

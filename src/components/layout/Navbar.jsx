@@ -1,47 +1,21 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MenuIcon, BellIcon, SearchIcon, LogOutIcon } from "@/components/common/Icons";
-import Badge from "@/components/ui/Badge";
+import { useAuth } from "./AuthProvider";
 import Button from "@/components/ui/Button";
 
 export default function Navbar({ onMenuToggle }) {
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState(null);
-  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
-
-  useEffect(() => {
-    let isMounted = true;
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : { authenticated: false }))
-      .then((data) => {
-        if (!isMounted) return;
-        if (data.authenticated && data.user) {
-          setCurrentUser(data.user);
-        } else {
-          setCurrentUser(null);
-        }
-      })
-      .catch(() => {
-        if (isMounted) setCurrentUser(null);
-      })
-      .finally(() => {
-        if (isMounted) setIsLoadingAuth(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  const { currentUser, isLoadingAuth, setCurrentUser } = useAuth();
 
   async function handleLogout() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       setCurrentUser(null);
-      router.push("/login");
-      router.refresh();
+      window.dispatchEvent(new CustomEvent("auth-changed", { detail: { user: null } }));
+      router.replace("/login");
     } catch (err) {
       console.error("Logout failed:", err);
     }

@@ -87,6 +87,8 @@ export default function SurveyResponsesManager() {
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
     const q = new URLSearchParams();
     if (filters.projectId) q.append("projectId", filters.projectId);
     if (filters.surveyRoundId) q.append("surveyRoundId", filters.surveyRoundId);
@@ -98,7 +100,7 @@ export default function SurveyResponsesManager() {
     q.append("page", page);
     q.append("limit", 24);
 
-    fetch(`/api/admin/survey-responses?${q.toString()}`)
+    fetch(`/api/admin/survey-responses?${q.toString()}`, { signal: controller.signal })
       .then((res) => res.json())
       .then((data) => {
         if (!isMounted) return;
@@ -111,15 +113,22 @@ export default function SurveyResponsesManager() {
       })
       .catch((err) => {
         if (!isMounted) return;
+        if (err?.name === "AbortError") {
+          setError("Request timed out while loading survey responses.");
+          return;
+        }
         console.error("Fetch responses error:", err);
         setError("Network error while connecting to responses service.");
       })
       .finally(() => {
+        clearTimeout(timeoutId);
         if (isMounted) setLoading(false);
       });
 
     return () => {
       isMounted = false;
+      clearTimeout(timeoutId);
+      controller.abort();
     };
   }, [filters, page]);
 

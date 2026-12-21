@@ -4,6 +4,7 @@ import {
   getCodingReviewDetail,
   updateQuestionCoding,
   updateResponseQuestionAnswer,
+  deleteEmptyQuestionFromResponse,
 } from "@/services/responseCodingService";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +46,21 @@ export async function PATCH(request, { params }) {
   try {
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
+
+    if (
+      body.action === "delete_empty_question" ||
+      body.action === "delete_all_empty_questions"
+    ) {
+      const result = await deleteEmptyQuestionFromResponse(
+        id,
+        {
+          questionCode: body.questionCode || "",
+          deleteAllEmpty: body.action === "delete_all_empty_questions",
+        },
+        auth.user
+      );
+      return NextResponse.json(result, { status: 200 });
+    }
 
     if (
       body.action === "update_answer" ||

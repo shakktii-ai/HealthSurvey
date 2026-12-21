@@ -50,9 +50,11 @@ export default function ResponseCodingList() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
     const q = buildParams();
 
-    fetch(`/api/admin/response-coding?${q.toString()}`)
+    fetch(`/api/admin/response-coding?${q.toString()}`, { signal: controller.signal })
       .then((res) => res.json().then((json) => ({ ok: res.ok, json })))
       .then(({ ok, json }) => {
         if (!active) return;
@@ -65,15 +67,22 @@ export default function ResponseCodingList() {
       })
       .catch((err) => {
         if (!active) return;
+        if (err?.name === "AbortError") {
+          setError("Request timed out while loading interviews. Please retry.");
+          return;
+        }
         console.error("Load interview reviews error:", err);
         setError("Network error while loading interview reviews.");
       })
       .finally(() => {
+        clearTimeout(timeoutId);
         if (active) setLoading(false);
       });
 
     return () => {
       active = false;
+      clearTimeout(timeoutId);
+      controller.abort();
     };
   }, [buildParams]);
 

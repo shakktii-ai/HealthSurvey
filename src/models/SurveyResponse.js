@@ -181,6 +181,10 @@ const SurveyResponseSchema = new mongoose.Schema(
       type: [AnswerCodingSchema],
       default: [],
     },
+    excludedQuestionCodes: {
+      type: [String],
+      default: [],
+    },
     consent: {
       type: ConsentSchema,
       default: () => ({}),

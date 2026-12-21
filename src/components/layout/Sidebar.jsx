@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "./AuthProvider";
 import {
   DashboardIcon,
   UsersIcon,
@@ -87,35 +87,14 @@ export function isRouteActive(pathname, href) {
 export default function Sidebar({ isOpen, onClose }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    fetch("/api/auth/me")
-      .then((res) => (res.ok ? res.json() : { authenticated: false }))
-      .then((data) => {
-        if (!isMounted) return;
-        if (data.authenticated && data.user) {
-          setCurrentUser(data.user);
-        } else {
-          setCurrentUser(null);
-        }
-      })
-      .catch(() => {
-        if (isMounted) setCurrentUser(null);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [pathname]);
+  const { currentUser, setCurrentUser } = useAuth();
 
   async function handleLogout() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       setCurrentUser(null);
-      router.push("/login");
-      router.refresh();
+      window.dispatchEvent(new CustomEvent("auth-changed", { detail: { user: null } }));
+      router.replace("/login");
     } catch (err) {
       console.error("Logout failed:", err);
     }
@@ -187,6 +166,7 @@ export default function Sidebar({ isOpen, onClose }) {
               <div className="space-y-0.5 pb-2 border-b border-slate-100">
                 <Link
                   href="/admin/dashboard"
+                  prefetch={false}
                   onClick={onClose}
                   className={`group flex items-center justify-between px-3 py-2 text-xs rounded-xl transition-all duration-150 ${
                     isRouteActive(pathname, "/admin/dashboard") || pathname === "/"
@@ -230,6 +210,7 @@ export default function Sidebar({ isOpen, onClose }) {
                         <Link
                           key={item.href}
                           href={item.href}
+                          prefetch={false}
                           onClick={onClose}
                           className={`group flex items-center justify-between px-3 py-2 text-xs rounded-xl transition-all duration-150 ${
                             active

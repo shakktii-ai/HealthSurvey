@@ -119,9 +119,32 @@ export function getCookieOptions() {
   };
 }
 
+const SESSION_USER_CACHE_TTL_MS = 15 * 1000;
+
+function getSessionUserCache() {
+  if (!global.__userSessionCache) {
+    global.__userSessionCache = new Map();
+  }
+  return global.__userSessionCache;
+}
+
+export function setSessionUserCache(safeUser) {
+  if (!safeUser?.id) return;
+  getSessionUserCache().set(String(safeUser.id), {
+    user: safeUser,
+    expiresAt: Date.now() + SESSION_USER_CACHE_TTL_MS,
+  });
+}
+
+export function invalidateSessionUserCache(userId) {
+  if (!userId) return;
+  getSessionUserCache().delete(String(userId));
+}
+
 /**
  * Server-side helper to fetch the current authenticated user from cookie.
- * Validates token, connects to DB, checks active status, and returns safe user.
+ * Validates HMAC token signature on every request and uses a short TTL cache
+ * to avoid redundant Atlas DB round-trips during rapid page transitions.
  */
 export async function getSessionUser() {
   try {
@@ -132,15 +155,41 @@ export async function getSessionUser() {
     const sessionPayload = verifySessionToken(token);
     if (!sessionPayload) return null;
 
+    const userId = String(sessionPayload.userId || "");
+    const cache = getSessionUserCache();
+    const cached = cache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.user;
+    }
+
     await connectToDatabase();
-    const user = await User.findById(sessionPayload.userId);
+    const userDoc = await User.findById(userId)
+      .select("name email role status lastLoginAt createdAt updatedAt")
+      .lean();
 
     // Inactive users or deleted users are strictly disallowed
-    if (!user || user.status !== "active") {
+    if (!userDoc || userDoc.status !== "active") {
+      cache.delete(userId);
       return null;
     }
 
-    return user.toSafeObject();
+    const safeUser = {
+      id: userDoc._id.toString(),
+      name: userDoc.name,
+      email: userDoc.email,
+      role: userDoc.role,
+      status: userDoc.status,
+      lastLoginAt: userDoc.lastLoginAt,
+      createdAt: userDoc.createdAt,
+      updatedAt: userDoc.updatedAt,
+    };
+
+    cache.set(userId, {
+      user: safeUser,
+      expiresAt: Date.now() + SESSION_USER_CACHE_TTL_MS,
+    });
+
+    return safeUser;
   } catch (error) {
     console.error("Error retrieving session user:", error.message);
     return null;

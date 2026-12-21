@@ -22,99 +22,174 @@ export async function getDashboardMetrics() {
   await connectToDatabase();
 
   try {
-    // 1. Run core counts in parallel
+    // 1. Run consolidated counts & grouped aggregations in parallel (~3x fewer Atlas round-trips)
     const [
       totalProjects,
       totalVillages,
-      totalFamilies,
-      activeFamilies,
+      familyStatusStats,
       totalFieldWorkers,
       activeSurveyRounds,
-      pendingAssignments,
-      inProgressAssignments,
-      completedAssignments,
-      cancelledAssignments,
-      totalAssignments,
-      completedResponses,
-      draftResponses,
-      unresolvedQualityIssues,
-      resolvedQualityIssues,
-      criticalIssues,
-      highIssues,
-      mediumIssues,
-      lowIssues,
+      assignmentStats,
+      responseStatusStats,
+      issueStats,
       totalMandals,
       totalFacilities,
       totalStakeholders,
-      totalQuestions,
-      activeQuestions,
+      questionStats,
+      surveyRoundsDocs,
+      recentAuditLogs,
     ] = await Promise.all([
       Project.countDocuments(),
       Village.countDocuments(),
-      Family.countDocuments(),
-      Family.countDocuments({ status: "active" }),
+      Family.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
       User.countDocuments({ role: "field_worker", status: "active" }),
       SurveyRound.countDocuments({ status: "active" }),
-      Assignment.countDocuments({ status: { $in: ["assigned", "pending"] } }),
-      Assignment.countDocuments({ status: "in_progress" }),
-      Assignment.countDocuments({ status: "completed" }),
-      Assignment.countDocuments({ status: { $in: ["cancelled", "not_required"] } }),
-      Assignment.countDocuments(),
-      SurveyResponse.countDocuments({ status: { $in: ["submitted", "completed", "amended"] } }),
-      SurveyResponse.countDocuments({ status: "draft" }),
-      DataQualityIssue.countDocuments({ status: { $in: ["open", "flagged", "acknowledged"] } }),
-      DataQualityIssue.countDocuments({ status: "resolved" }),
-      DataQualityIssue.countDocuments({ status: { $in: ["open", "flagged", "acknowledged"] }, severity: "critical" }),
-      DataQualityIssue.countDocuments({ status: { $in: ["open", "flagged", "acknowledged"] }, severity: "high" }),
-      DataQualityIssue.countDocuments({ status: { $in: ["open", "flagged", "acknowledged"] }, severity: "medium" }),
-      DataQualityIssue.countDocuments({ status: { $in: ["open", "flagged", "acknowledged"] }, severity: "low" }),
+      Assignment.aggregate([
+        {
+          $group: {
+            _id: { round: "$surveyRound", status: "$status" },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      SurveyResponse.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      DataQualityIssue.aggregate([
+        {
+          $group: {
+            _id: { status: "$status", severity: "$severity" },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
       Mandal.countDocuments(),
       Facility.countDocuments(),
       Stakeholder.countDocuments(),
-      Question.countDocuments(),
-      Question.countDocuments({ status: "active" }),
+      Question.aggregate([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
+      SurveyRound.find()
+        .populate("project", "name code")
+        .sort({ createdAt: 1 })
+        .lean(),
+      AuditLog.find()
+        .sort({ timestamp: -1, _id: -1 })
+        .limit(10)
+        .lean(),
     ]);
 
-    // 2. Fetch Survey Rounds with round-by-round progress breakdown
-    const surveyRoundsDocs = await SurveyRound.find()
-      .populate("project", "name code")
-      .sort({ createdAt: 1 })
-      .lean();
+    let totalFamilies = 0;
+    let activeFamilies = 0;
+    for (const row of familyStatusStats) {
+      totalFamilies += row.count;
+      if (row._id === "active") activeFamilies += row.count;
+    }
 
-    const surveyProgress = await Promise.all(
-      surveyRoundsDocs.map(async (round) => {
-        const [rTotal, rCompleted, rInProgress, rPending] = await Promise.all([
-          Assignment.countDocuments({ surveyRound: round._id }),
-          Assignment.countDocuments({ surveyRound: round._id, status: "completed" }),
-          Assignment.countDocuments({ surveyRound: round._id, status: "in_progress" }),
-          Assignment.countDocuments({ surveyRound: round._id, status: { $in: ["assigned", "pending"] } }),
-        ]);
+    let pendingAssignments = 0;
+    let inProgressAssignments = 0;
+    let completedAssignments = 0;
+    let cancelledAssignments = 0;
+    let totalAssignments = 0;
+    const roundStatsMap = new Map();
 
-        const completionPct = rTotal > 0 ? Math.round((rCompleted / rTotal) * 100) : 0;
+    for (const row of assignmentStats) {
+      const roundKey = row._id?.round ? row._id.round.toString() : "";
+      const st = row._id?.status;
+      const cnt = row.count || 0;
+      totalAssignments += cnt;
 
-        return {
-          id: round._id.toString(),
-          code: round.code,
-          name: round.name,
-          targetTiming: round.targetTiming || "",
-          status: round.status,
-          enableLightTouch: Boolean(round.enableLightTouch),
-          projectName: round.project?.name || "General",
-          projectCode: round.project?.code || "",
-          totalAssignments: rTotal,
-          completed: rCompleted,
-          inProgress: rInProgress,
-          pending: rPending,
-          completionRate: completionPct,
-        };
-      })
-    );
+      if (!roundStatsMap.has(roundKey)) {
+        roundStatsMap.set(roundKey, {
+          total: 0,
+          completed: 0,
+          inProgress: 0,
+          pending: 0,
+        });
+      }
+      const rStat = roundStatsMap.get(roundKey);
+      rStat.total += cnt;
 
-    // 3. Fetch Recent Activity (Audit Log) - PII safe
-    const recentAuditLogs = await AuditLog.find()
-      .sort({ timestamp: -1, _id: -1 })
-      .limit(10)
-      .lean();
+      if (st === "assigned" || st === "pending") {
+        pendingAssignments += cnt;
+        rStat.pending += cnt;
+      } else if (st === "in_progress") {
+        inProgressAssignments += cnt;
+        rStat.inProgress += cnt;
+      } else if (st === "completed") {
+        completedAssignments += cnt;
+        rStat.completed += cnt;
+      } else if (st === "cancelled" || st === "not_required") {
+        cancelledAssignments += cnt;
+      }
+    }
+
+    let completedResponses = 0;
+    let draftResponses = 0;
+    for (const row of responseStatusStats) {
+      if (["submitted", "completed", "amended"].includes(row._id)) {
+        completedResponses += row.count;
+      } else if (row._id === "draft") {
+        draftResponses += row.count;
+      }
+    }
+
+    let unresolvedQualityIssues = 0;
+    let resolvedQualityIssues = 0;
+    let criticalIssues = 0;
+    let highIssues = 0;
+    let mediumIssues = 0;
+    let lowIssues = 0;
+    for (const row of issueStats) {
+      const st = row._id?.status;
+      const sev = row._id?.severity;
+      const cnt = row.count || 0;
+      if (st === "resolved") {
+        resolvedQualityIssues += cnt;
+      } else if (["open", "flagged", "acknowledged"].includes(st)) {
+        unresolvedQualityIssues += cnt;
+        if (sev === "critical") criticalIssues += cnt;
+        else if (sev === "high") highIssues += cnt;
+        else if (sev === "medium") mediumIssues += cnt;
+        else if (sev === "low") lowIssues += cnt;
+      }
+    }
+
+    let totalQuestions = 0;
+    let activeQuestions = 0;
+    for (const row of questionStats) {
+      totalQuestions += row.count;
+      if (row._id === "active") activeQuestions += row.count;
+    }
+
+    const surveyProgress = surveyRoundsDocs.map((round) => {
+      const rStat = roundStatsMap.get(round._id.toString()) || {
+        total: 0,
+        completed: 0,
+        inProgress: 0,
+        pending: 0,
+      };
+      const completionPct =
+        rStat.total > 0 ? Math.round((rStat.completed / rStat.total) * 100) : 0;
+
+      return {
+        id: round._id.toString(),
+        code: round.code,
+        name: round.name,
+        targetTiming: round.targetTiming || "",
+        status: round.status,
+        enableLightTouch: Boolean(round.enableLightTouch),
+        projectName: round.project?.name || "General",
+        projectCode: round.project?.code || "",
+        totalAssignments: rStat.total,
+        completed: rStat.completed,
+        inProgress: rStat.inProgress,
+        pending: rStat.pending,
+        completionRate: completionPct,
+      };
+    });
 
     const recentActivity = recentAuditLogs.map((log) => {
       let description = `${log.action} on ${log.entityType}`;

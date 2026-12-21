@@ -5,6 +5,7 @@ import {
   hashPassword,
   comparePassword,
   createSessionToken,
+  setSessionUserCache,
 } from "@/lib/auth";
 
 // Pre-computed dummy hash to prevent timing attacks when an email does not exist
@@ -68,15 +69,14 @@ export async function authenticateUser({ email, password }) {
   const isMatch = await comparePassword(password, user.password);
 
   if (!isMatch) {
-    // Increment failed login counter
-    user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-
-    // Lock account after 5 consecutive failures for 15 minutes
-    if (user.failedLoginAttempts >= 5) {
-      user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
+    // Increment failed login counter atomically without full Mongoose doc save overhead
+    const nextAttempts = (user.failedLoginAttempts || 0) + 1;
+    const updatePayload = { failedLoginAttempts: nextAttempts };
+    if (nextAttempts >= 5) {
+      updatePayload.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
     }
 
-    await user.save();
+    await User.updateOne({ _id: user._id }, { $set: updatePayload });
 
     return {
       success: false,
@@ -85,19 +85,28 @@ export async function authenticateUser({ email, password }) {
     };
   }
 
-  // Reset login protection counters on success
-  user.failedLoginAttempts = 0;
-  user.lockUntil = null;
-  user.lastLoginAt = new Date();
-  await user.save();
+  const now = new Date();
+  // Fire lightweight atomic update instead of blocking on full Mongoose validation/save
+  const loginUpdate = User.updateOne(
+    { _id: user._id },
+    { $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: now } }
+  );
+  if (user.failedLoginAttempts > 0 || user.lockUntil) {
+    await loginUpdate;
+  } else {
+    loginUpdate.catch((err) => console.error("Non-blocking lastLoginAt update failed:", err));
+  }
 
-  // Generate session token
+  // Generate session token and warm session cache immediately
   const token = createSessionToken(user);
+  const safeUser = user.toSafeObject();
+  safeUser.lastLoginAt = now;
+  setSessionUserCache(safeUser);
 
   return {
     success: true,
     token,
-    user: user.toSafeObject(),
+    user: safeUser,
     status: 200,
   };
 }

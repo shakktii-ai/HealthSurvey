@@ -37,6 +37,7 @@ function LoginForm() {
   async function handleClearSession() {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      window.dispatchEvent(new CustomEvent("auth-changed", { detail: { user: null } }));
       setResetMessage("Browser session cookies cleared successfully.");
       setErrorMessage("");
       router.replace("/login");
@@ -58,11 +59,15 @@ function LoginForm() {
     setIsLoading(true);
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
+        signal: controller.signal,
       });
+      clearTimeout(timeoutId);
 
       const data = await response.json();
 
@@ -72,12 +77,27 @@ function LoginForm() {
         return;
       }
 
-      // If a callbackUrl is provided and safe, navigate to it; otherwise go to role target
+      // Immediately update Navbar and Sidebar user state without requiring a manual page reload
+      window.dispatchEvent(
+        new CustomEvent("auth-changed", { detail: { user: data.user } })
+      );
+
+      // Navigate cleanly (avoid racing router.push + router.refresh which can stall App Router transitions)
       const target = callbackUrl && callbackUrl.startsWith("/") ? callbackUrl : data.redirectTo;
-      router.push(target);
-      router.refresh();
-    } catch {
-      setErrorMessage("Unable to connect to authentication server. Please try again.");
+      router.replace(target);
+
+      // Safety fallback if client transition stalls for any reason
+      setTimeout(() => {
+        if (typeof window !== "undefined" && window.location.pathname === "/login") {
+          window.location.assign(target);
+        }
+      }, 1800);
+    } catch (err) {
+      setErrorMessage(
+        err?.name === "AbortError"
+          ? "Login request timed out. Please try again."
+          : "Unable to connect to authentication server. Please try again."
+      );
       setIsLoading(false);
     }
   }
